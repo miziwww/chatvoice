@@ -157,7 +157,7 @@ static void MVInstallSendHook(void) {
     [MVTopVC() presentViewController:sheet animated:YES completion:nil];
 }
 - (void)toast:(NSString *)msg {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"墨声 · 小红书" message:msg preferredStyle:UIAlertControllerStyleAlert];
         [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
         [MVTopVC() presentViewController:ac animated:YES completion:nil];
@@ -181,7 +181,7 @@ static void MVInstallSendHook(void) {
         }];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"换音色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentVoicePicker]; });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentVoicePicker]; });
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [MVTopVC() presentViewController:ac animated:YES completion:nil];
