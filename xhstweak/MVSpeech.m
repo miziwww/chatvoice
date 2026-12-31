@@ -29,6 +29,15 @@
     [NSUserDefaults.standardUserDefaults synchronize];
     return [NSString stringWithFormat:@"%@ (%@)", nxt.name, nxt.language];
 }
+- (void)selectVoiceIdentifier:(NSString *)identifier {
+    if (![identifier isKindOfClass:[NSString class]] || identifier.length == 0) return;
+    [NSUserDefaults.standardUserDefaults setObject:identifier forKey:@"com.moyao.voice.id"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+}
+- (NSString *)currentVoiceName {
+    AVSpeechSynthesisVoice *v = [self currentVoice];
+    return v.name.length ? v.name : @"默认音色";
+}
 - (AVSpeechUtterance *)utteranceForText:(NSString *)text rate:(float)rate {
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
     u.voice = [self currentVoice];
