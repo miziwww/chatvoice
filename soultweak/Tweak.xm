@@ -77,7 +77,7 @@ static void MVInstallHooks(void) {
         NSString *key = NSStringFromClass(cls);
         // 只 hook 参数为两个对象的方法（@ 类型）避免误伤
         NSLog(@"[SoulVoice] candidate %@ enc=%s", key, enc ?: "?");
-        gOrigDidTap[key] = [NSValue valueWithPointer:method_getImplementation(m)];
+        gOrigDidTap[key] = [NSValue valueWithPointer:(void *)method_getImplementation(m)];
         method_setImplementation(m, (IMP)MV_didTapFinish);
     }
     free(classes);
@@ -90,7 +90,7 @@ static void MVInstallHooks(void) {
 - (void)attachIfNeeded;
 @end
 @implementation MVOverlay
-+ (instancetype)shared { static MVOverlay *o; static dispatch_once_t t; dispatch_once(&once, ^{ o = [MVOverlay new]; }); return o; }
++ (instancetype)shared { static MVOverlay *o; static dispatch_once_t once; dispatch_once(&once, ^{ o = [MVOverlay new]; }); return o; }
 - (void)attachIfNeeded {
     if (self.button.window) return;
     UIWindow *win = MVKeyWindow(); if (!win) return;
