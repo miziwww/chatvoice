@@ -132,6 +132,9 @@ static void MVInstallHooks(void) {
             [weakSelf toast:@"已就绪：现在去聊天页录一条语音并发送，发出的会是你输入的文字。"];
         }];
     }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"换音色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *n = [[MVSpeech shared] cycleVoice]; [weakSelf toast:[@"已切换音色：" stringByAppendingString:n]];
+    }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [MVTopVC() presentViewController:ac animated:YES completion:nil];
 }
