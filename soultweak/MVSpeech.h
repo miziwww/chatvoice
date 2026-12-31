@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<AVSpeechSynthesisVoice *> *)chineseVoices;
 - (AVSpeechSynthesisVoice *)currentVoice;
 - (NSString *)cycleVoice;
+- (void)selectVoiceIdentifier:(NSString *)identifier;
+- (NSString *)currentVoiceName;
 - (void)prepareText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable cafURL, NSError * _Nullable error))completion;
 - (void)prepareM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable m4aURL, NSError * _Nullable error))completion;
 - (BOOL)replaceRecordingAtURL:(NSURL *)recordingURL settings:(NSDictionary * _Nullable)settings fromCaf:(NSURL *)cafURL error:(NSError **)error;
