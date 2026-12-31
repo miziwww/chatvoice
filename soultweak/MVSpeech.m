@@ -7,9 +7,28 @@
     dispatch_once(&once, ^{ instance = [MVSpeech new]; });
     return instance;
 }
+- (NSArray<AVSpeechSynthesisVoice *> *)chineseVoices {
+    NSMutableArray *a = [NSMutableArray array];
+    for (AVSpeechSynthesisVoice *v in [AVSpeechSynthesisVoice speechVoices]) if ([v.language hasPrefix:@"zh"]) [a addObject:v];
+    return a;
+}
+- (AVSpeechSynthesisVoice *)currentVoice {
+    NSString *ident = [NSUserDefaults.standardUserDefaults stringForKey:@"com.moyao.voice.id"];
+    for (AVSpeechSynthesisVoice *v in [self chineseVoices]) if ([v.identifier isEqualToString:ident]) return v;
+    return [AVSpeechSynthesisVoice voiceWithLanguage:@"zh-CN"];
+}
+- (NSString *)cycleVoice {
+    NSArray *vs = [self chineseVoices]; if (!vs.count) return @"无可用中文音色";
+    AVSpeechSynthesisVoice *cur = [self currentVoice]; NSUInteger i = 0;
+    for (NSUInteger k = 0; k < vs.count; k++) if ([vs[k].identifier isEqualToString:cur.identifier]) { i = k; break; }
+    AVSpeechSynthesisVoice *nxt = vs[(i + 1) % vs.count];
+    [NSUserDefaults.standardUserDefaults setObject:nxt.identifier forKey:@"com.moyao.voice.id"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+    return [NSString stringWithFormat:@"%@ (%@)", nxt.name, nxt.language];
+}
 - (AVSpeechUtterance *)utteranceForText:(NSString *)text rate:(float)rate {
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
-    u.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"zh-CN"];
+    u.voice = [self currentVoice];
     u.rate = (rate > 0.0f) ? rate : AVSpeechUtteranceDefaultSpeechRate;
     u.pitchMultiplier = 1.0f; u.volume = 1.0f;
     return u;
