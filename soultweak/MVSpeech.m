@@ -20,7 +20,10 @@
 - (NSString *)cycleVoice {
     NSArray *vs = [self chineseVoices]; if (!vs.count) return @"无可用中文音色";
     AVSpeechSynthesisVoice *cur = [self currentVoice]; NSUInteger i = 0;
-    for (NSUInteger k = 0; k < vs.count; k++) AVSpeechSynthesisVoice *vk = (AVSpeechSynthesisVoice *)vs[k]; if ([vk.identifier isEqualToString:cur.identifier]) { i = k; break; }
+    for (NSUInteger k = 0; k < vs.count; k++) {
+        AVSpeechSynthesisVoice *vk = (AVSpeechSynthesisVoice *)vs[k];
+        if ([vk.identifier isEqualToString:cur.identifier]) { i = k; break; }
+    }
     AVSpeechSynthesisVoice *nxt = vs[(i + 1) % vs.count];
     [NSUserDefaults.standardUserDefaults setObject:nxt.identifier forKey:@"com.moyao.voice.id"];
     [NSUserDefaults.standardUserDefaults synchronize];
