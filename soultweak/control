@@ -1,6 +1,6 @@
 Package: com.moyao.soulvoice
 Name: 墨声 · Soul版
-Version: 0.1.4
+Version: 0.1.5
 Architecture: iphoneos-arm
 Description: Soul（com.soulapp.cn）专属文字转语音插件：悬浮 TTS 面板、试听、合成后替换 App 发送的语音文件（走 Soul 自己的上传/发送链路）。
 Maintainer: MoVoice
