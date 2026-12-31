@@ -16,12 +16,28 @@ static UIWindow *MVKeyWindow(void) {
     }
     return [UIApplication sharedApplication].keyWindow ?: UIApplication.sharedApplication.windows.firstObject;
 }
-static UIViewController *MVTopVC(void) {
-    UIViewController *vc = MVKeyWindow().rootViewController;
-    while (vc.presentedViewController) vc = vc.presentedViewController;
-    if ([vc isKindOfClass:[UINavigationController class]]) vc = ((UINavigationController *)vc).visibleViewController ?: vc;
-    if ([vc isKindOfClass:[UITabBarController class]]) vc = ((UITabBarController *)vc).selectedViewController ?: vc;
+static UIWindow *gMVHostWindow = nil;
+static UIViewController *MVDeepestVC(UIViewController *vc) {
+    if (!vc) return nil;
+    if (vc.presentedViewController) return MVDeepestVC(vc.presentedViewController);
+    if ([vc isKindOfClass:[UINavigationController class]]) {
+        UIViewController *v = ((UINavigationController *)vc).visibleViewController;
+        if (v && v != vc) return MVDeepestVC(v);
+    }
+    if ([vc isKindOfClass:[UITabBarController class]]) {
+        UIViewController *v = ((UITabBarController *)vc).selectedViewController;
+        if (v && v != vc) return MVDeepestVC(v);
+    }
+    for (UIViewController *c in vc.childViewControllers.reverseObjectEnumerator) {
+        if (c.view.window) return MVDeepestVC(c);
+    }
     return vc;
+}
+static UIViewController *MVTopVC(void) {
+    UIWindow *win = gMVHostWindow ?: MVKeyWindow();
+    if (!win) win = UIApplication.sharedApplication.windows.firstObject;
+    UIViewController *root = win.rootViewController;
+    return root ? MVDeepestVC(root) : nil;
 }
 static NSString *MVInputText(void) {
     __block NSString *found = nil;
@@ -108,8 +124,10 @@ static void MVInstallSendHook(void) {
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
     [btn addTarget:self action:@selector(onTap) forControlEvents:UIControlEventTouchUpInside];
-    [btn addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)]];
-    [win addSubview:btn]; self.button = btn;
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
+    pan.cancelsTouchesInView = NO;
+    [btn addGestureRecognizer:pan];
+    [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
 }
 - (void)onPan:(UIPanGestureRecognizer *)g {
     UIView *v = g.view; CGPoint p = [g translationInView:v.superview];
