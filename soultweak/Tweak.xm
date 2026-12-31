@@ -112,8 +112,31 @@ static void MVInstallHooks(void) {
     UIView *v = g.view; CGPoint p = [g translationInView:v.superview];
     v.center = CGPointMake(v.center.x + p.x, v.center.y + p.y); [g setTranslation:CGPointZero inView:v.superview];
 }
+- (void)presentVoicePicker {
+    NSArray<AVSpeechSynthesisVoice *> *vs = [[MVSpeech shared] chineseVoices];
+    if (vs.count == 0) { [self toast:@"系统里没有可用的中文音色，请先在 设置 → 辅助功能 → 朗读内容 → 声音 中下载语音包"]; return; }
+    AVSpeechSynthesisVoice *cur = [[MVSpeech shared] currentVoice];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (AVSpeechSynthesisVoice *v in vs) {
+        NSString *nm = v.name.length ? v.name : v.identifier;
+        [rows addObject:@[nm, v.language ?: @"", v.identifier ?: @"", v]];
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择音色" message:[NSString stringWithFormat:@"当前：%@（共 %lu 个中文音色）", cur.name ?: @"默认", (unsigned long)vs.count] preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak MVOverlay *weakSelf = self;
+    for (NSArray *row in rows) {
+        AVSpeechSynthesisVoice *v = row[3];
+        BOOL isCur = [v.identifier isEqualToString:cur.identifier];
+        NSString *title = [NSString stringWithFormat:@"%@%@ · %@", isCur ? @"✓ " : @"", row[0], row[1]];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[MVSpeech shared] selectVoiceIdentifier:v.identifier];
+            [weakSelf toast:[NSString stringWithFormat:@"已选择音色：%@（%@）", row[0], row[1]]];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [MVTopVC() presentViewController:sheet animated:YES completion:nil];
+}
 - (void)toast:(NSString *)msg {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"墨声 · Soul" message:msg preferredStyle:UIAlertControllerStyleAlert];
         [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
         [MVTopVC() presentViewController:ac animated:YES completion:nil];
@@ -137,7 +160,7 @@ static void MVInstallHooks(void) {
         }];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"换音色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        NSString *n = [[MVSpeech shared] cycleVoice]; [weakSelf toast:[@"已切换音色：" stringByAppendingString:n]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentVoicePicker]; });
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [MVTopVC() presentViewController:ac animated:YES completion:nil];
