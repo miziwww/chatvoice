@@ -1,0 +1,11 @@
+TARGET := iphone:clang:latest:15.0
+ARCHS = arm64 arm64e
+
+include $(THEOS)/makefiles/common.mk
+
+TWEAK_NAME = XhsVoice
+XhsVoice_FILES = Tweak.xm MVSpeech.m
+XhsVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles
+XhsVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
+
+include $(THEOS_MAKE_PATH)/tweak.mk
