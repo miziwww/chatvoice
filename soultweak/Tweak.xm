@@ -71,14 +71,18 @@ static void MVInstallHooks(void) {
     objc_getClassList(classes, count);
     for (int i = 0; i < count; i++) {
         Class cls = classes[i];
-        Method m = class_getInstanceMethod(cls, sel);
-        if (!m) continue;
-        const char *enc = method_getTypeEncoding(m);
-        NSString *key = NSStringFromClass(cls);
-        // 只 hook 参数为两个对象的方法（@ 类型）避免误伤
-        NSLog(@"[SoulVoice] candidate %@ enc=%s", key, enc ?: "?");
-        gOrigDidTap[key] = [NSValue valueWithPointer:(void *)method_getImplementation(m)];
-        method_setImplementation(m, (IMP)MV_didTapFinish);
+        unsigned int mc = 0; Method *ml = class_copyMethodList(cls, &mc);
+        for (unsigned int j = 0; j < mc; j++) {
+            Method m = ml[j];
+            if (method_getName(m) != sel) continue;
+            const char *enc = method_getTypeEncoding(m);
+            if (!enc || strcmp(enc, "v32@0:8@16@24") != 0) continue; // 只 hook 直接实现且签名完全匹配的方法
+            NSString *key = NSStringFromClass(cls);
+            NSLog(@"[SoulVoice] hook %@ enc=%s", key, enc);
+            gOrigDidTap[key] = [NSValue valueWithPointer:(void *)method_getImplementation(m)];
+            method_setImplementation(m, (IMP)MV_didTapFinish);
+        }
+        free(ml);
     }
     free(classes);
 }
