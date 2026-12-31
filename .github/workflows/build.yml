@@ -1,0 +1,61 @@
+name: Build ChatVoice (Soul/XHS)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  rootless-rootful:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          export THEOS="$RUNNER_TEMP/theos"
+          chmod +x "$THEOS/bin/install-theos" && CI=1 "$THEOS/bin/install-theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+      - name: Build XhsVoice + SoulVoice (rootless/rootful)
+        run: |
+          for d in xhstweak soultweak; do
+            echo "==== $d ===="
+            cd "$GITHUB_WORKSPACE/$d"
+            make clean >/dev/null 2>&1 || true
+            make package THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
+            make clean >/dev/null 2>&1 || true
+            make package FINALPACKAGE=1
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chatvoice-rootless-rootful
+          path: |
+            xhstweak/packages/*.deb
+            soultweak/packages/*.deb
+
+  roothide:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install roothide Theos
+        run: |
+          git clone --recursive https://github.com/roothide/theos.git "$RUNNER_TEMP/theos"
+          export THEOS="$RUNNER_TEMP/theos"
+          chmod +x "$THEOS/bin/install-theos" && CI=1 "$THEOS/bin/install-theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+      - name: Build XhsVoice + SoulVoice (roothide)
+        run: |
+          for d in xhstweak soultweak; do
+            echo "==== $d ===="
+            cd "$GITHUB_WORKSPACE/$d"
+            make clean >/dev/null 2>&1 || true
+            make package THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chatvoice-roothide
+          path: |
+            xhstweak/packages/*.deb
+            soultweak/packages/*.deb
