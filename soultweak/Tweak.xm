@@ -465,7 +465,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     UIWindow *win = MVKeyWindow(); if (!win) return;
     CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.frame = CGRectMake(w - 36.0, h * 0.251, 56.0, 56.0);
+    btn.frame = CGRectMake(w - 28.0, h * 0.251, 56.0, 56.0);
     btn.layer.cornerRadius = 28.0;
     btn.backgroundColor = [UIColor colorWithRed:0.86 green:0.12 blue:0.12 alpha:0.96];
     btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
@@ -475,13 +475,10 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     UIView *e2 = [[UIView alloc] initWithFrame:CGRectMake(31, 18, 9, 15)];
     e2.backgroundColor = UIColor.whiteColor; e2.layer.cornerRadius = 4.5; e2.userInteractionEnabled = NO;
     [btn addSubview:e1]; [btn addSubview:e2];
-    UITapGestureRecognizer *dt = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleDoubleTap)];
-    dt.numberOfTapsRequired = 2;
     UITapGestureRecognizer *st = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleSingleTap)];
-    [st requireGestureRecognizerToFail:dt];
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleLongPress:)];
     lp.minimumPressDuration = 0.55;
-    [btn addGestureRecognizer:dt]; [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp];
+    [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp];
     [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
     NSArray *titles = @[@"音色", @"语速", @"人设", @"状态"];
     NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickPersona", @"onQuickStatus"];
@@ -516,7 +513,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 - (void)onQuickSplice { [self presentSplicePanel]; }
 - (void)onQuickPersona { [self presentPersonaPanel]; }
 - (void)onQuickStatus { [self presentStatusPanel]; }
-- (void)onBubbleSingleTap { [self presentPluginMenu]; }
+- (void)onBubbleSingleTap { [self toggleExpanded]; }
 - (void)onBubbleDoubleTap { [self toggleExpanded]; }
 - (void)onBubbleLongPress:(UILongPressGestureRecognizer *)g {
     if (g.state == UIGestureRecognizerStateBegan) [self onTap];
@@ -528,7 +525,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     BOOL exp = self.expanded;
     if (exp) for (UIButton *b in self.quickButtons) { b.hidden = NO; b.alpha = 0.0; }
     [UIView animateWithDuration:0.18 animations:^{
-        self.button.frame = CGRectMake(exp ? w - 64.0 : w - 36.0, h * 0.251, 56.0, 56.0);
+        self.button.frame = CGRectMake(exp ? w - 64.0 : w - 28.0, h * 0.251, 56.0, 56.0);
         for (UIButton *b in self.quickButtons) b.alpha = exp ? 1.0 : 0.0;
     } completion:^(BOOL finished) {
         if (!self.expanded) for (UIButton *b in self.quickButtons) b.hidden = YES;
