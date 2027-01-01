@@ -1,6 +1,6 @@
 Package: com.moyao.xhsvoice
 Name: 墨声 · 小红书版
-Version: 0.1.8
+Version: 0.1.9
 Architecture: iphoneos-arm
 Description: 小红书（com.xingin.discover）专属文字转语音插件：悬浮 TTS 面板、试听、合成后替换 App 发送的语音文件（走小红书自己的上传/发送链路）。
 Maintainer: MoVoice
