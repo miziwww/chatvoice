@@ -69,25 +69,28 @@ static double MVDuration(NSString *path) {
 }
 
 #pragma mark - 发送 hook：sendVoiceMessageWithvoicePath:voiceType:duration:chatModel:
-// duration 为 double 的常见情况
-static id MV_sendD(id self, SEL _cmd, id voicePath, long voiceType, double duration, id chatModel) {
+// 注意：XHS 9.61 的实际 encoding 为 v48@0:8@16@24q32@40
+// 参数：voicePath(id), voiceType(id), duration(long long 毫秒), chatModel(id)
+static id MV_sendD(id self, SEL _cmd, id voicePath, id voiceType, double duration, id chatModel) {
     NSString *armed = MVTakeArmed();
     if (armed) {
         double d = MVDuration(armed);
-        NSLog(@"[XhsVoice] swap voice %@ -> %@ (type=%ld, dur %.1f -> %.1f)", voicePath, armed, voiceType, duration, d);
-        return ((id (*)(id, SEL, id, long, double, id))gOrigSendD)(self, _cmd, armed, voiceType, d, chatModel);
+        NSLog(@"[XhsVoice] swap voice(double) %@ -> %@ type=%@ dur %.3f -> %.3f", voicePath, armed, voiceType, duration, d);
+        return ((id (*)(id, SEL, id, id, double, id))gOrigSendD)(self, _cmd, armed, voiceType, d, chatModel);
     }
-    return ((id (*)(id, SEL, id, long, double, id))gOrigSendD)(self, _cmd, voicePath, voiceType, duration, chatModel);
+    NSLog(@"[XhsVoice] sendVoice(double) raw type=%@ dur %.3f", voiceType, duration);
+    return ((id (*)(id, SEL, id, id, double, id))gOrigSendD)(self, _cmd, voicePath, voiceType, duration, chatModel);
 }
-// duration 为整数（毫秒）的备用情况
-static id MV_sendI(id self, SEL _cmd, id voicePath, long voiceType, long duration, id chatModel) {
+// XHS 9.61 使用的整数（毫秒）duration 版本
+static id MV_sendI(id self, SEL _cmd, id voicePath, id voiceType, long long duration, id chatModel) {
     NSString *armed = MVTakeArmed();
     if (armed) {
         double d = MVDuration(armed) * 1000.0;
-        NSLog(@"[XhsVoice] swap voice %@ -> %@ (type=%ld, dur %ld -> %.0f)", voicePath, armed, voiceType, duration, d);
-        return ((id (*)(id, SEL, id, long, long, id))gOrigSendI)(self, _cmd, armed, voiceType, (long)d, chatModel);
+        NSLog(@"[XhsVoice] swap voice(integer) %@ -> %@ type=%@ dur %lld -> %lld ms", voicePath, armed, voiceType, duration, (long long)d);
+        return ((id (*)(id, SEL, id, id, long long, id))gOrigSendI)(self, _cmd, armed, voiceType, (long long)d, chatModel);
     }
-    return ((id (*)(id, SEL, id, long, long, id))gOrigSendI)(self, _cmd, voicePath, voiceType, duration, chatModel);
+    NSLog(@"[XhsVoice] sendVoice(integer) raw type=%@ dur %lld", voiceType, duration);
+    return ((id (*)(id, SEL, id, id, long long, id))gOrigSendI)(self, _cmd, voicePath, voiceType, duration, chatModel);
 }
 
 static void MVInstallSendHook(void) {
@@ -98,11 +101,12 @@ static void MVInstallSendHook(void) {
     if (!m) { NSLog(@"[XhsVoice] sendVoiceMessage selector not found"); return; }
     const char *enc = method_getTypeEncoding(m);
     NSLog(@"[XhsVoice] found sendVoiceMessage enc=%s", enc ?: "?");
-    // 编码里第 5 个参数：看是否包含 'd'
-    if (enc && strstr(enc, "d") && strstr(enc, "@24")) {
+    if (enc && strstr(enc, "d32@40")) {
         gOrigSendD = method_setImplementation(m, (IMP)MV_sendD);
-    } else if (enc) {
-        gOrigSendD = method_setImplementation(m, (IMP)MV_sendD); // 默认按 double 处理
+        NSLog(@"[XhsVoice] hooked double-duration variant");
+    } else {
+        gOrigSendI = method_setImplementation(m, (IMP)MV_sendI);
+        NSLog(@"[XhsVoice] hooked integer-duration variant");
     }
 }
 
