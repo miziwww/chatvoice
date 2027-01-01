@@ -1,4 +1,4 @@
-name: Build ChatVoice (Soul/XHS)
+name: Build ChatVoice (Soul/XHS/MomoGate)
 
 on:
   push:
@@ -17,9 +17,9 @@ jobs:
           chmod +x "$THEOS/bin/install-theos" && CI=1 "$THEOS/bin/install-theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
-      - name: Build XhsVoice + SoulVoice (rootless/rootful)
+      - name: Build XhsVoice + SoulVoice + MomoGate (rootless/rootful)
         run: |
-          for d in xhstweak soultweak; do
+          for d in xhstweak soultweak momogate; do
             echo "==== $d ===="
             cd "$GITHUB_WORKSPACE/$d"
             make clean >/dev/null 2>&1 || true
@@ -33,6 +33,7 @@ jobs:
           path: |
             xhstweak/packages/*.deb
             soultweak/packages/*.deb
+            momogate/packages/*.deb
 
   roothide:
     runs-on: ubuntu-24.04
@@ -45,9 +46,9 @@ jobs:
           chmod +x "$THEOS/bin/install-theos" && CI=1 "$THEOS/bin/install-theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
-      - name: Build XhsVoice + SoulVoice (roothide)
+      - name: Build XhsVoice + SoulVoice + MomoGate (roothide)
         run: |
-          for d in xhstweak soultweak; do
+          for d in xhstweak soultweak momogate; do
             echo "==== $d ===="
             cd "$GITHUB_WORKSPACE/$d"
             make clean >/dev/null 2>&1 || true
@@ -59,3 +60,4 @@ jobs:
           path: |
             xhstweak/packages/*.deb
             soultweak/packages/*.deb
+            momogate/packages/*.deb
