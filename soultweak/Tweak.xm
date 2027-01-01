@@ -786,7 +786,7 @@ static void MVSendTriggeredVoice(id vc, NSString *body, void (^fallback)(void)) 
             SEL sendSel = NSSelectorFromString(@"sendAudioMessageByLocalUrl:duration:audioText:");
             if ([vc respondsToSelector:sendSel]) {
                 NSLog(@"[SoulVoice] trigger voice send path=%@ dur=%lldms audioText=%@", url.path, dur, body);
-                ((void (*)(id, SEL, id, long long, id))objc_msgSend)(vc, sendSel, url, dur, body);
+                ((void (*)(id, SEL, id, long long, id))objc_msgSend)(vc, sendSel, url.path, dur, body);
             } else {
                 NSLog(@"[SoulVoice] sendAudioMessageByLocalUrl not available on %@", NSStringFromClass([vc class]));
                 if (fallback) fallback();
