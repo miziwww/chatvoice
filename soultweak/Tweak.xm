@@ -103,6 +103,36 @@ static void MVInstallHooks(void) {
     free(classes);
 }
 
+
+#pragma mark - probe: dump owners of send/upload selectors (diagnostic)
+static void MVProbeSelectors(void) {
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return;
+    Class *classes = (Class *)malloc(sizeof(Class) * count);
+    objc_getClassList(classes, count);
+    const char *keys[] = {"sendText", "sendVoice", "sendAudio", "uploadAudio", "didTapFinish", "sendMsgWithText", "sendIMMessage:", "voiceText", "audioText"};
+    int nk = sizeof(keys)/sizeof(keys[0]);
+    for (int i = 0; i < count; i++) {
+        Class cls = classes[i];
+        if (!cls) continue;
+        unsigned int mc = 0; Method *ml = class_copyMethodList(cls, &mc);
+        if (!ml) continue;
+        for (unsigned int j = 0; j < mc; j++) {
+            SEL s = method_getName(ml[j]);
+            const char *nm = sel_getName(s);
+            if (!nm) continue;
+            BOOL hit = NO;
+            for (int k = 0; k < nk; k++) { if (strstr(nm, keys[k])) { hit = YES; break; } }
+            if (!hit) continue;
+            const char *enc = method_getTypeEncoding(ml[j]);
+            Class sup = class_getSuperclass(cls);
+            NSLog(@"[SoulProbe] cls=%@ sup=%@ sel=%s enc=%s imp=%p", NSStringFromClass(cls), sup ? NSStringFromClass(sup) : @"nil", nm, enc ?: "?", method_getImplementation(ml[j]));
+        }
+        free(ml);
+    }
+    free(classes);
+}
+
 #pragma mark - 陌陌墨钥同款设置面板
 
 static NSString *const kMVKeySpeed = @"com.moyao.voice.speed";
@@ -714,4 +744,5 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 %ctor {
     NSLog(@"[SoulVoice] loaded in %@", NSBundle.mainBundle.bundleIdentifier);
     MVInstallHooks();
+    MVProbeSelectors();
 }
