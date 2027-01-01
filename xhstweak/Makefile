@@ -3,9 +3,9 @@ ARCHS = arm64 arm64e
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = XhsVoice
-XhsVoice_FILES = Tweak.xm MVSpeech.m
-XhsVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles -Wno-unused-function -Wno-error=unused-function
-XhsVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
+TWEAK_NAME = FLXhsVoice
+FLXhsVoice_FILES = Tweak.xm MVSpeech.m
+FLXhsVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles -Wno-unused-function -Wno-error=unused-function
+FLXhsVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
 
 include $(THEOS_MAKE_PATH)/tweak.mk
