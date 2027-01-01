@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import "MVSpeech.h"
 
@@ -103,35 +105,6 @@ static void MVInstallHooks(void) {
     free(classes);
 }
 
-
-#pragma mark - probe: dump owners of send/upload selectors (diagnostic)
-static void MVProbeSelectors(void) {
-    int count = objc_getClassList(NULL, 0);
-    if (count <= 0) return;
-    Class *classes = (Class *)malloc(sizeof(Class) * count);
-    objc_getClassList(classes, count);
-    const char *keys[] = {"sendText", "sendVoice", "sendAudio", "uploadAudio", "didTapFinish", "sendMsgWithText", "sendIMMessage:", "voiceText", "audioText"};
-    int nk = sizeof(keys)/sizeof(keys[0]);
-    for (int i = 0; i < count; i++) {
-        Class cls = classes[i];
-        if (!cls) continue;
-        unsigned int mc = 0; Method *ml = class_copyMethodList(cls, &mc);
-        if (!ml) continue;
-        for (unsigned int j = 0; j < mc; j++) {
-            SEL s = method_getName(ml[j]);
-            const char *nm = sel_getName(s);
-            if (!nm) continue;
-            BOOL hit = NO;
-            for (int k = 0; k < nk; k++) { if (strstr(nm, keys[k])) { hit = YES; break; } }
-            if (!hit) continue;
-            const char *enc = method_getTypeEncoding(ml[j]);
-            Class sup = class_getSuperclass(cls);
-            NSLog(@"[SoulProbe] cls=%@ sup=%@ sel=%s enc=%s imp=%p", NSStringFromClass(cls), sup ? NSStringFromClass(sup) : @"nil", nm, enc ?: "?", method_getImplementation(ml[j]));
-        }
-        free(ml);
-    }
-    free(classes);
-}
 
 #pragma mark - 陌陌墨钥同款设置面板
 
@@ -737,12 +710,151 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 }
 @end
 
+%hook AVAudioRecorder
+- (id)initWithURL:(NSURL *)url settings:(NSDictionary *)settings error:(NSError **)outError {
+    id r = %orig;
+    if (r) {
+        NSString *ext = url.pathExtension.lowercaseString ?: @"";
+        NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+        if (ext.length) [d setObject:ext forKey:@"com.moyao.nativefmt.ext"];
+        id sr = settings[AVSampleRateKey]; if (sr) [d setDouble:[sr doubleValue] forKey:@"com.moyao.nativefmt.rate"];
+        id ch = settings[AVNumberOfChannelsKey]; if (ch) [d setInteger:[ch integerValue] forKey:@"com.moyao.nativefmt.channels"];
+        id br = settings[AVEncoderBitRateKey]; if (br) [d setInteger:[br integerValue] forKey:@"com.moyao.nativefmt.bitrate"];
+        [d synchronize];
+        NSLog(@"[SoulVoice] AVAudioRecorder init url=%@ ext=%@ settings=%@", url.lastPathComponent, ext, settings);
+    }
+    return r;
+}
+%end
+
+#pragma mark - 触发词自动转语音发送（SOPrivateChatViewController）
+
+static NSMutableDictionary<NSString *, NSValue *> *gOrigTrigMap;
+static IMP MVTrigOrig(SEL cmd) {
+    NSValue *v = gOrigTrigMap[NSStringFromSelector(cmd)];
+    return v ? (IMP)v.pointerValue : NULL;
+}
+static NSString *MVTrigPrefix(void) {
+    NSString *p = [NSUserDefaults.standardUserDefaults stringForKey:kMVKeyPrefix];
+    if (![p isKindOfClass:[NSString class]] || p.length == 0) p = @"11";
+    return p;
+}
+static NSString *MVStripTriggerText(NSString *text) {
+    if (![text isKindOfClass:[NSString class]]) return nil;
+    NSString *prefix = MVTrigPrefix();
+    if (prefix.length == 0 || ![text hasPrefix:prefix]) return nil;
+    NSString *body = [text substringFromIndex:prefix.length];
+    body = [body stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return body.length ? body : nil;
+}
+static double MVTrigDurationMs(NSString *path) {
+    AudioFileID af = NULL;
+    if (AudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], kAudioFileReadPermission, 0, &af) == noErr && af) {
+        UInt64 packets = 0; UInt32 psz = sizeof(packets);
+        AudioStreamBasicDescription f = {0}; UInt32 fsz = sizeof(f);
+        if (AudioFileGetProperty(af, kAudioFilePropertyAudioDataPacketCount, &psz, &packets) == noErr &&
+            AudioFileGetProperty(af, kAudioFilePropertyDataFormat, &fsz, &f) == noErr &&
+            f.mSampleRate > 0 && f.mFramesPerPacket > 0 && packets > 0) {
+            AudioFileClose(af);
+            return (double)packets * f.mFramesPerPacket / f.mSampleRate * 1000.0;
+        }
+        AudioFileClose(af);
+    }
+    AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+    double d = CMTimeGetSeconds(a.duration);
+    return (d > 0 && d < 3600) ? d * 1000.0 : 1000.0;
+}
+static void MVSendTriggeredVoice(id vc, NSString *body, void (^fallback)(void)) {
+    NSLog(@"[SoulVoice] trigger matched text=%@ vc=%@", body, NSStringFromClass([vc class]));
+    [[MVSpeech shared] prepareNativeVoiceForText:body rate:0.5f completion:^(NSURL *url, NSError *err) {
+        if (!url) {
+            NSLog(@"[SoulVoice] trigger TTS failed: %@", err.localizedDescription);
+            if (fallback) dispatch_async(dispatch_get_main_queue(), fallback);
+            return;
+        }
+        long long dur = (long long)(MVTrigDurationMs(url.path) + 0.5);
+        if (dur < 300) dur = 300;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SEL sendSel = NSSelectorFromString(@"sendAudioMessageByLocalUrl:duration:audioText:");
+            if ([vc respondsToSelector:sendSel]) {
+                NSLog(@"[SoulVoice] trigger voice send path=%@ dur=%lldms audioText=%@", url.path, dur, body);
+                ((void (*)(id, SEL, id, long long, id))objc_msgSend)(vc, sendSel, url, dur, body);
+            } else {
+                NSLog(@"[SoulVoice] sendAudioMessageByLocalUrl not available on %@", NSStringFromClass([vc class]));
+                if (fallback) fallback();
+            }
+        });
+    }];
+}
+static id MVTrig_text1(id self, SEL _cmd, id text) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ IMP o = MVTrigOrig(_cmd); if (o) ((id (*)(id, SEL, id))o)(self, _cmd, text); };
+        MVSendTriggeredVoice(self, body, fb);
+        return nil;
+    }
+    IMP o = MVTrigOrig(_cmd);
+    return o ? ((id (*)(id, SEL, id))o)(self, _cmd, text) : nil;
+}
+static id MVTrig_text4(id self, SEL _cmd, id text, id checkText, BOOL keyb, id extMap) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ IMP o = MVTrigOrig(_cmd); if (o) ((id (*)(id, SEL, id, id, BOOL, id))o)(self, _cmd, text, checkText, keyb, extMap); };
+        MVSendTriggeredVoice(self, body, fb);
+        return nil;
+    }
+    IMP o = MVTrigOrig(_cmd);
+    return o ? ((id (*)(id, SEL, id, id, BOOL, id))o)(self, _cmd, text, checkText, keyb, extMap) : nil;
+}
+static id MVTrig_text5b(id self, SEL _cmd, id text, id checkText, BOOL keyb, id extMap, id block) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ IMP o = MVTrigOrig(_cmd); if (o) ((id (*)(id, SEL, id, id, BOOL, id, id))o)(self, _cmd, text, checkText, keyb, extMap, block); };
+        MVSendTriggeredVoice(self, body, fb);
+        return nil;
+    }
+    IMP o = MVTrigOrig(_cmd);
+    return o ? ((id (*)(id, SEL, id, id, BOOL, id, id))o)(self, _cmd, text, checkText, keyb, extMap, block) : nil;
+}
+static id MVTrig_textSens(id self, SEL _cmd, id text, long long senstive, id to, BOOL keyb, id extMap) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ IMP o = MVTrigOrig(_cmd); if (o) ((id (*)(id, SEL, id, long long, id, BOOL, id))o)(self, _cmd, text, senstive, to, keyb, extMap); };
+        MVSendTriggeredVoice(self, body, fb);
+        return nil;
+    }
+    IMP o = MVTrigOrig(_cmd);
+    return o ? ((id (*)(id, SEL, id, long long, id, BOOL, id))o)(self, _cmd, text, senstive, to, keyb, extMap) : nil;
+}
+static void MVInstallTriggerHooks(void) {
+    gOrigTrigMap = [NSMutableDictionary dictionary];
+    Class cls = NSClassFromString(@"SOPrivateChatViewController");
+    if (!cls) { NSLog(@"[SoulVoice] trigger: SOPrivateChatViewController not found"); return; }
+    struct { const char *sel; IMP fn; } items[] = {
+        {"sendText:", (IMP)MVTrig_text1},
+        {"sendTextIMMessage:", (IMP)MVTrig_text1},
+        {"sendTextIMMessage:checkText:isKeyBoardInput:extMap:", (IMP)MVTrig_text4},
+        {"sendTextIMMessage:checkText:isKeyBoardInput:extMap:acceptedBlock:", (IMP)MVTrig_text5b},
+        {"sendTextMessage:senstive:to:isKeyBoardInput:extMap:", (IMP)MVTrig_textSens},
+    };
+    for (unsigned i = 0; i < sizeof(items)/sizeof(items[0]); i++) {
+        SEL s = sel_registerName(items[i].sel);
+        Method m = class_getInstanceMethod(cls, s);
+        if (!m) { NSLog(@"[SoulVoice] trigger hook not found: %s", items[i].sel); continue; }
+        const char *enc = method_getTypeEncoding(m);
+        IMP old = method_setImplementation(m, items[i].fn);
+        gOrigTrigMap[NSStringFromSelector(s)] = [NSValue valueWithPointer:(void *)old];
+        NSLog(@"[SoulVoice] trigger hook %s enc=%s installed", items[i].sel, enc ?: "?");
+    }
+}
+
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated { %orig; dispatch_async(dispatch_get_main_queue(), ^{ [[MVOverlay shared] attachIfNeeded]; }); }
 %end
 
 %ctor {
     NSLog(@"[SoulVoice] loaded in %@", NSBundle.mainBundle.bundleIdentifier);
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{kMVKeyPrefix: @"11"}];
     MVInstallHooks();
-    MVProbeSelectors();
+    MVInstallTriggerHooks();
 }
