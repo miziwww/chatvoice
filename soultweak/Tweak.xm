@@ -500,6 +500,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     pan.maximumNumberOfTouches = 1;
     [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp]; [btn addGestureRecognizer:pan];
     [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
+    [MVLicense setHostWindow:win];
     self.dockLeft = NO;
     self.expanded = NO;
     self.anchorY = h * 0.251;

@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+@class UIWindow;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -7,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MVLicense : NSObject
 
 + (instancetype)shared;
+
+/// 由插件 Overlay 设置宿主窗口，保证弹窗与状态面板同一呈现者（可交互）
++ (void)setHostWindow:(UIWindow *)window;
 
 /// 本地缓存是否处于有效授权状态（未过期且已激活）
 - (BOOL)isActive;

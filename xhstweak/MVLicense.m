@@ -98,13 +98,17 @@ static NSDictionary *MVLicPost(NSString *path, NSDictionary *body, NSError **out
     return (NSDictionary *)obj;
 }
 
+static __weak UIWindow *gMVLicHostWindow = nil;
+
 static UIViewController *MVLicTopVC(void) {
-    UIWindow *win = nil;
+    UIWindow *win = gMVLicHostWindow;
+    if (!win) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (scene.activationState != UISceneActivationStateForegroundActive) continue;
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         for (UIWindow *w in ((UIWindowScene *)scene).windows) { if (w.isKeyWindow) { win = w; break; } }
         if (win) break;
+    }
     }
     if (!win) win = UIApplication.sharedApplication.windows.firstObject;
     UIViewController *vc = win.rootViewController;
@@ -112,7 +116,11 @@ static UIViewController *MVLicTopVC(void) {
         if (vc.presentedViewController) vc = vc.presentedViewController;
         else if ([vc isKindOfClass:[UINavigationController class]] && ((UINavigationController *)vc).visibleViewController) vc = ((UINavigationController *)vc).visibleViewController;
         else if ([vc isKindOfClass:[UITabBarController class]] && ((UITabBarController *)vc).selectedViewController) vc = ((UITabBarController *)vc).selectedViewController;
-        else break;
+        else {
+            UIViewController *child = nil;
+            for (UIViewController *c in vc.childViewControllers.reverseObjectEnumerator) { if (c.view.window) { child = c; break; } }
+            if (child) vc = child; else break;
+        }
     }
     return vc;
 }
@@ -133,6 +141,10 @@ static UIViewController *MVLicTopVC(void) {
     static MVLicense *inst; static dispatch_once_t once;
     dispatch_once(&once, ^{ inst = [MVLicense new]; });
     return inst;
+}
+
++ (void)setHostWindow:(UIWindow *)window {
+    gMVLicHostWindow = window;
 }
 
 - (instancetype)init {
