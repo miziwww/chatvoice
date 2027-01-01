@@ -714,6 +714,104 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 }
 @end
 
+#pragma mark - 触发词自动转语音发送（优先命中 XYPMMessageSendManager 的文本发送入口）
+static IMP gOrigSendTextUser2 = NULL;   // sendTextMessageWithText:chatUserModel:
+static IMP gOrigSendTextUser3 = NULL;   // sendTextMessageWithText:chatUserModel:referenceMessage:
+static IMP gOrigSendTextGroup2 = NULL;  // sendTextMessageWithText:chatGroupModel:
+static IMP gOrigSendTextGroup4 = NULL;  // sendTextMessageWithText:metionUsers:chatGroupModel:referenceMessage:
+
+static NSString *MVTriggerPrefix(void) {
+    NSString *p = [NSUserDefaults.standardUserDefaults stringForKey:kMVKeyPrefix];
+    if (![p isKindOfClass:[NSString class]] || p.length == 0) p = @"yy";
+    return p;
+}
+static NSString *MVStripTriggerText(NSString *text) {
+    if (![text isKindOfClass:[NSString class]]) return nil;
+    NSString *prefix = MVTriggerPrefix();
+    if (prefix.length == 0 || ![text hasPrefix:prefix]) return nil;
+    NSString *body = [text substringFromIndex:prefix.length];
+    body = [body stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return body.length ? body : nil;
+}
+static void MVSendTriggeredVoice(id manager, NSString *body, id chatModel, void (^fallback)(void)) {
+    NSLog(@"[XhsVoice] trigger matched text=%@ chatModel=%@", body, chatModel);
+    [[MVSpeech shared] prepareM4AForText:body rate:0.5f completion:^(NSURL *url, NSError *err) {
+        if (!url) {
+            NSLog(@"[XhsVoice] trigger TTS failed: %@", err.localizedDescription);
+            if (fallback) dispatch_async(dispatch_get_main_queue(), fallback);
+            return;
+        }
+        long long dur = (long long)(MVDuration(url.path) * 1000.0 + 0.5);
+        if (dur < 300) dur = 300;
+        SEL voiceSel = sel_registerName("sendVoiceMessageWithvoicePath:voiceType:duration:chatModel:");
+        void (^sendVoice)(void) = ^{
+            if (gOrigSendI) {
+                NSLog(@"[XhsVoice] trigger voice send path=%@ voiceType=public.mpeg-4 dur=%lldms", url.path, dur);
+                ((id (*)(id, SEL, id, id, long long, id))gOrigSendI)(manager, voiceSel, url.path, @"public.mpeg-4", dur, chatModel);
+            } else if (gOrigSendD) {
+                ((id (*)(id, SEL, id, id, double, id))gOrigSendD)(manager, voiceSel, url.path, @"public.mpeg-4", dur / 1000.0, chatModel);
+            }
+        };
+        if ([NSThread isMainThread]) sendVoice(); else dispatch_async(dispatch_get_main_queue(), sendVoice);
+    }];
+}
+
+static id MV_sendTextUser2(id self, SEL _cmd, id text, id chatUserModel) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ if (gOrigSendTextUser2) ((id (*)(id, SEL, id, id))gOrigSendTextUser2)(self, _cmd, text, chatUserModel); };
+        MVSendTriggeredVoice(self, body, chatUserModel, fb);
+        return nil;
+    }
+    return gOrigSendTextUser2 ? ((id (*)(id, SEL, id, id))gOrigSendTextUser2)(self, _cmd, text, chatUserModel) : nil;
+}
+static id MV_sendTextUser3(id self, SEL _cmd, id text, id chatUserModel, id referenceMessage) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ if (gOrigSendTextUser3) ((id (*)(id, SEL, id, id, id))gOrigSendTextUser3)(self, _cmd, text, chatUserModel, referenceMessage); };
+        MVSendTriggeredVoice(self, body, chatUserModel, fb);
+        return nil;
+    }
+    return gOrigSendTextUser3 ? ((id (*)(id, SEL, id, id, id))gOrigSendTextUser3)(self, _cmd, text, chatUserModel, referenceMessage) : nil;
+}
+static id MV_sendTextGroup2(id self, SEL _cmd, id text, id chatGroupModel) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ if (gOrigSendTextGroup2) ((id (*)(id, SEL, id, id))gOrigSendTextGroup2)(self, _cmd, text, chatGroupModel); };
+        MVSendTriggeredVoice(self, body, chatGroupModel, fb);
+        return nil;
+    }
+    return gOrigSendTextGroup2 ? ((id (*)(id, SEL, id, id))gOrigSendTextGroup2)(self, _cmd, text, chatGroupModel) : nil;
+}
+static id MV_sendTextGroup4(id self, SEL _cmd, id text, id metionUsers, id chatGroupModel, id referenceMessage) {
+    NSString *body = MVStripTriggerText(text);
+    if (body) {
+        void (^fb)(void) = ^{ if (gOrigSendTextGroup4) ((id (*)(id, SEL, id, id, id, id))gOrigSendTextGroup4)(self, _cmd, text, metionUsers, chatGroupModel, referenceMessage); };
+        MVSendTriggeredVoice(self, body, chatGroupModel, fb);
+        return nil;
+    }
+    return gOrigSendTextGroup4 ? ((id (*)(id, SEL, id, id, id, id))gOrigSendTextGroup4)(self, _cmd, text, metionUsers, chatGroupModel, referenceMessage) : nil;
+}
+static void MVInstallTriggerHooks(void) {
+    Class cls = objc_getClass("XYPMMessageSendManager");
+    if (!cls) { NSLog(@"[XhsVoice] trigger hooks: XYPMMessageSendManager not found"); return; }
+    struct { const char *sel; IMP fn; IMP *slot; const char *tag; } items[] = {
+        {"sendTextMessageWithText:chatUserModel:", (IMP)MV_sendTextUser2, &gOrigSendTextUser2, "user2"},
+        {"sendTextMessageWithText:chatUserModel:referenceMessage:", (IMP)MV_sendTextUser3, &gOrigSendTextUser3, "user3"},
+        {"sendTextMessageWithText:chatGroupModel:", (IMP)MV_sendTextGroup2, &gOrigSendTextGroup2, "group2"},
+        {"sendTextMessageWithText:metionUsers:chatGroupModel:referenceMessage:", (IMP)MV_sendTextGroup4, &gOrigSendTextGroup4, "group4"},
+    };
+    for (unsigned i = 0; i < sizeof(items)/sizeof(items[0]); i++) {
+        SEL s = sel_registerName(items[i].sel);
+        Method m = class_getInstanceMethod(cls, s);
+        if (!m) { NSLog(@"[XhsVoice] trigger hook not found: %s", items[i].sel); continue; }
+        const char *enc = method_getTypeEncoding(m);
+        *items[i].slot = method_setImplementation(m, items[i].fn);
+        NSLog(@"[XhsVoice] trigger hook %s enc=%s installed", items[i].tag, enc ?: "?");
+    }
+}
+
+
 %hook UIViewController
 - (void)viewDidAppear:(BOOL)animated { %orig; dispatch_async(dispatch_get_main_queue(), ^{ [[MVOverlay shared] attachIfNeeded]; }); }
 %end
@@ -721,4 +819,5 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 %ctor {
     NSLog(@"[XhsVoice] loaded in %@", NSBundle.mainBundle.bundleIdentifier);
     MVInstallSendHook();
+    MVInstallTriggerHooks();
 }
