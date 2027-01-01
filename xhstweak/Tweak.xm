@@ -436,29 +436,99 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 #pragma mark - 悬浮按钮
 @interface MVOverlay : NSObject
 @property (nonatomic, weak) UIButton *button;
+@property (nonatomic, strong) NSArray<UIButton *> *quickButtons;
+@property (nonatomic, assign) BOOL expanded;
 + (instancetype)shared;
 - (void)attachIfNeeded;
 @end
 @implementation MVOverlay
-+ (instancetype)shared { static MVOverlay *o; static dispatch_once_t t; dispatch_once(&t, ^{ o = [MVOverlay new]; }); return o; }
++ (instancetype)shared { static MVOverlay *o; static dispatch_once_t once; dispatch_once(&once, ^{ o = [MVOverlay new]; }); return o; }
 - (void)attachIfNeeded {
     if (self.button.window) return;
     UIWindow *win = MVKeyWindow(); if (!win) return;
+    CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.frame = CGRectMake(win.bounds.size.width - 66, win.bounds.size.height * 0.45, 52, 52);
-    btn.layer.cornerRadius = 26; btn.backgroundColor = [UIColor colorWithRed:0.86 green:0.20 blue:0.28 alpha:0.95];
-    [btn setTitle:@"TTS" forState:UIControlStateNormal]; [btn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
-    btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [btn addTarget:self action:@selector(onTap) forControlEvents:UIControlEventTouchUpInside];
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
-    pan.cancelsTouchesInView = NO;
-    [btn addGestureRecognizer:pan];
+    btn.frame = CGRectMake(w - 36.0, h * 0.251, 56.0, 56.0);
+    btn.layer.cornerRadius = 28.0;
+    btn.backgroundColor = [UIColor colorWithRed:0.86 green:0.12 blue:0.12 alpha:0.96];
+    btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    btn.clipsToBounds = YES;
+    UIView *e1 = [[UIView alloc] initWithFrame:CGRectMake(15, 18, 9, 15)];
+    e1.backgroundColor = UIColor.whiteColor; e1.layer.cornerRadius = 4.5; e1.userInteractionEnabled = NO;
+    UIView *e2 = [[UIView alloc] initWithFrame:CGRectMake(31, 18, 9, 15)];
+    e2.backgroundColor = UIColor.whiteColor; e2.layer.cornerRadius = 4.5; e2.userInteractionEnabled = NO;
+    [btn addSubview:e1]; [btn addSubview:e2];
+    UITapGestureRecognizer *dt = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleDoubleTap)];
+    dt.numberOfTapsRequired = 2;
+    UITapGestureRecognizer *st = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleSingleTap)];
+    [st requireGestureRecognizerToFail:dt];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleLongPress:)];
+    lp.minimumPressDuration = 0.55;
+    [btn addGestureRecognizer:dt]; [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp];
     [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
+    NSArray *titles = @[@"音色", @"语速", @"拼接", @"人设", @"状态"];
+    NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickSplice", @"onQuickPersona", @"onQuickStatus"];
+    NSMutableArray *arr = [NSMutableArray array];
+    CGFloat leftX = w - 128.0, rightX = w - 70.0;
+    CGFloat row1 = h * 0.326, row2 = h * 0.405, row3 = h * 0.484;
+    NSArray *frames = @[
+        [NSValue valueWithCGRect:CGRectMake(leftX, row1, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(rightX, row1, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(leftX, row2, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(rightX, row2, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(rightX, row3, 56.0, 56.0)]
+    ];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = [frames[i] CGRectValue];
+        b.layer.cornerRadius = 28.0;
+        b.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.96];
+        [b setTitle:titles[i] forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:15.0];
+        b.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        b.hidden = YES; b.alpha = 0.0;
+        [b addTarget:self action:NSSelectorFromString(sels[i]) forControlEvents:UIControlEventTouchUpInside];
+        [win addSubview:b];
+        [arr addObject:b];
+    }
+    self.quickButtons = arr;
+    self.expanded = NO;
 }
-- (void)onPan:(UIPanGestureRecognizer *)g {
-    UIView *v = g.view; CGPoint p = [g translationInView:v.superview];
-    v.center = CGPointMake(v.center.x + p.x, v.center.y + p.y); [g setTranslation:CGPointZero inView:v.superview];
+- (void)onQuickVoice { [self presentVoicePicker]; }
+- (void)onQuickSpeed { [self presentSpeedPanel]; }
+- (void)onQuickSplice { [self presentSplicePanel]; }
+- (void)onQuickPersona { [self presentPersonaPanel]; }
+- (void)onQuickStatus { [self presentStatusPanel]; }
+- (void)onBubbleSingleTap { [self presentPluginMenu]; }
+- (void)onBubbleDoubleTap { [self toggleExpanded]; }
+- (void)onBubbleLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan) [self onTap];
+}
+- (void)toggleExpanded {
+    self.expanded = !self.expanded;
+    UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
+    CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
+    BOOL exp = self.expanded;
+    if (exp) for (UIButton *b in self.quickButtons) { b.hidden = NO; b.alpha = 0.0; }
+    [UIView animateWithDuration:0.18 animations:^{
+        self.button.frame = CGRectMake(exp ? w - 64.0 : w - 36.0, h * 0.251, 56.0, 56.0);
+        for (UIButton *b in self.quickButtons) b.alpha = exp ? 1.0 : 0.0;
+    } completion:^(BOOL finished) {
+        if (!self.expanded) for (UIButton *b in self.quickButtons) b.hidden = YES;
+    }];
+}
+- (void)presentPluginMenu {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"插件菜单" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    __weak MVOverlay *weakSelf = self;
+    [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentTriggerEditor]; });
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"清除历史" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [weakSelf clearHistory];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+    [MVTopVC() presentViewController:ac animated:YES completion:nil];
 }
 - (void)presentVoicePicker {
     MVVoicePanel *p = [MVVoicePanel new];
@@ -562,7 +632,6 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
             if (!url) { [weakSelf toast:err.localizedDescription ?: @"合成失败"]; return; }
             [NSUserDefaults.standardUserDefaults setObject:url.path forKey:kMVArmed];
             [NSUserDefaults.standardUserDefaults synchronize];
-            weakSelf.button.backgroundColor = [UIColor colorWithRed:0.20 green:0.66 blue:0.35 alpha:0.95];
             [weakSelf toast:@"已就绪：现在去聊天页录一条语音并发送，发出的会是你输入的文字。"];
         }];
     }]];
