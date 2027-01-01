@@ -358,7 +358,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         NSInteger i = 0;
         for (NSDictionary *g in groups) {
             NSString *n = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
-            if ([n containsString:@"墨钥"]) n = [n stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
+            if ([n containsString:@"墨钥"]) n = [n stringByReplacingOccurrencesOfString:@"墨钥" withString:@"三剑客玩机"];
             [weakSelf.tabs insertSegmentWithTitle:n atIndex:i animated:NO];
             i++;
         }
@@ -392,7 +392,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }
     self.filtered = out;
     NSString *gname = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
-    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
+    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"三剑客玩机"];
     self.headerLabel.text = [NSString stringWithFormat:@"%@ · %lu 个 · 当前音色：%@", gname, (unsigned long)out.count, [[MVSpeech shared] currentVoiceName]];
     [self.table reloadData];
 }
@@ -429,7 +429,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         NSDictionary *g = self.groups[(NSUInteger)self.groupIndex];
         if ([g[@"name"] isKindOfClass:[NSString class]]) gname = g[@"name"];
     }
-    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
+    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"三剑客玩机"];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:desc preferredStyle:UIAlertControllerStyleActionSheet];
     __weak MVVoicePanel *weakSelf = self;
     [sheet addAction:[UIAlertAction actionWithTitle:@"选择并输入" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -666,7 +666,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     NSString *prefix = [NSUserDefaults.standardUserDefaults stringForKey:kMVKeyPrefix] ?: @"yy";
     NSString *token = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyToken] ?: @"";
     NSString *persona = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyPersona] ?: MVDefaultPersona();
-    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length];
+    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字\n联系方式 QQ：909211005", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"状态" message:msg preferredStyle:UIAlertControllerStyleAlert];
     __weak MVOverlay *weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
