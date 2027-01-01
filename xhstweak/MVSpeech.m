@@ -1,4 +1,5 @@
 #import "MVSpeech.h"
+#import <AudioToolbox/AudioToolbox.h>
 
 static NSString *const kMVCloudDefaultVid = @"BIN1_V1baaYmk9riuONNHjRppNyBq7pzJVxvz";
 static NSString *const kMVCloudDefaultName = @"白月光2";
@@ -203,7 +204,7 @@ static NSError *MVCloudError(NSString *msg) {
     NSString *full = [audioURLString hasPrefix:@"/"] ? [kMVCloudBase stringByAppendingString:audioURLString] : audioURLString;
     NSData *audio = MVHTTPRequest(MVMakeCloudRequest(full, @"GET", nil), &err);
     if (audio.length == 0) { if (outErr) *outErr = err ?: MVCloudError(@"下载语音失败"); return nil; }
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-cloud-%@.mp3", NSUUID.UUID.UUIDString]];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp_%@.mp3", NSUUID.UUID.UUIDString]];
     if (![audio writeToFile:path atomically:YES]) { if (outErr) *outErr = MVCloudError(@"写入语音缓存失败"); return nil; }
     return [NSURL fileURLWithPath:path];
 }
@@ -225,9 +226,10 @@ static NSError *MVCloudError(NSString *msg) {
         NSError *err = nil;
         NSURL *mp3 = [self cloudAudioFileForText:text error:&err];
         if (!mp3) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); }); return; }
-        NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-cloud-%@.m4a", NSUUID.UUID.UUIDString]]];
+        NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp_%@.m4a", NSUUID.UUID.UUIDString]]];
         NSError *e = nil;
         BOOL ok = [self exportM4AFromURL:mp3 toURL:m4a error:&e];
+        [[NSFileManager defaultManager] removeItemAtURL:mp3 error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? m4a : nil, e); });
     });
 }
@@ -285,7 +287,7 @@ static NSError *MVCloudError(NSString *msg) {
     NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) { if (completion) completion(nil, [NSError errorWithDomain:@"MoVoice" code:1 userInfo:@{NSLocalizedDescriptionKey: @"没有可合成的文字"}]); return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-%@.caf", NSUUID.UUID.UUIDString]]];
+        NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp_%@.caf", NSUUID.UUID.UUIDString]]];
         NSError *err = nil;
         BOOL ok = [self synthesizeText:clean rate:rate toURL:url error:&err];
         dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? url : nil, err); });
@@ -335,9 +337,10 @@ static NSError *MVCloudError(NSString *msg) {
     [self prepareText:text rate:rate completion:^(NSURL *cafURL, NSError *error) {
         if (!cafURL) { if (completion) completion(nil, error); return; }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-%@.m4a", NSUUID.UUID.UUIDString]]];
+            NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp_%@.m4a", NSUUID.UUID.UUIDString]]];
             NSError *err = nil;
             BOOL ok = [self exportM4AFromURL:cafURL toURL:m4a error:&err];
+            [[NSFileManager defaultManager] removeItemAtURL:cafURL error:nil];
             dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? m4a : nil, err); });
         });
     }];
@@ -350,4 +353,85 @@ static NSError *MVCloudError(NSString *msg) {
         [self prepareLocalM4AForText:clean rate:rate completion:completion];
     }];
 }
+
+#pragma mark - 伪装成原生录音：ADTS AAC-LC 16kHz mono 32kbps /audio_cache_xxx.aac
+- (BOOL)encodeADTSAACFromURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error {
+    ExtAudioFileRef srcRef = NULL;
+    OSStatus st = ExtAudioFileOpenURL((__bridge CFURLRef)srcURL, &srcRef);
+    if (st != noErr || srcRef == NULL) { if (error) *error = MVCloudError([NSString stringWithFormat:@"打开TTS音频失败(%d)", (int)st]); return NO; }
+    AudioStreamBasicDescription pcm = {0};
+    pcm.mSampleRate = 16000.0;
+    pcm.mFormatID = kAudioFormatLinearPCM;
+    pcm.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    pcm.mBitsPerChannel = 16;
+    pcm.mChannelsPerFrame = 1;
+    pcm.mFramesPerPacket = 1;
+    pcm.mBytesPerFrame = 2;
+    pcm.mBytesPerPacket = 2;
+    st = ExtAudioFileSetProperty(srcRef, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm), &pcm);
+    if (st != noErr) { ExtAudioFileDispose(srcRef); if (error) *error = MVCloudError(@"解码TTS音频失败"); return NO; }
+
+    AudioStreamBasicDescription aac = {0};
+    aac.mSampleRate = 16000.0;
+    aac.mFormatID = kAudioFormatMPEG4AAC;
+    aac.mFormatFlags = 0;
+    aac.mChannelsPerFrame = 1;
+    aac.mBitsPerChannel = 0;
+    aac.mFramesPerPacket = 1024;
+    aac.mBytesPerFrame = 0;
+    aac.mBytesPerPacket = 0;
+    ExtAudioFileRef dstRef = NULL;
+    [[NSFileManager defaultManager] removeItemAtURL:dstURL error:nil];
+    st = ExtAudioFileCreateWithURL((__bridge CFURLRef)dstURL, kAudioFileAAC_ADTSType, &aac, NULL, kAudioFileFlags_EraseFile, &dstRef);
+    if (st != noErr || dstRef == NULL) { ExtAudioFileDispose(srcRef); if (error) *error = MVCloudError([NSString stringWithFormat:@"创建AAC编码失败(%d)", (int)st]); return NO; }
+    st = ExtAudioFileSetProperty(dstRef, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm), &pcm);
+    if (st != noErr) { ExtAudioFileDispose(srcRef); ExtAudioFileDispose(dstRef); if (error) *error = MVCloudError(@"设置AAC输入格式失败"); return NO; }
+
+    const UInt32 kChunk = 1024;
+    void *buf = calloc(1, kChunk * pcm.mBytesPerFrame);
+    AudioBufferList abl;
+    memset(&abl, 0, sizeof(abl));
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 1;
+    abl.mBuffers[0].mData = buf;
+    BOOL ok = YES; OSStatus failSt = noErr; unsigned long long totalFrames = 0;
+    while (YES) {
+        UInt32 n = kChunk;
+        abl.mBuffers[0].mDataByteSize = kChunk * pcm.mBytesPerFrame;
+        st = ExtAudioFileRead(srcRef, &n, &abl);
+        if (st != noErr) { ok = NO; failSt = st; break; }
+        if (n == 0) break;
+        totalFrames += n;
+        st = ExtAudioFileWrite(dstRef, n, &abl);
+        if (st != noErr) { ok = NO; failSt = st; break; }
+    }
+    free(buf);
+    ExtAudioFileDispose(srcRef);
+    ExtAudioFileDispose(dstRef);
+    if (!ok) { [[NSFileManager defaultManager] removeItemAtURL:dstURL error:nil]; if (error) *error = MVCloudError([NSString stringWithFormat:@"AAC编码失败(%d)", (int)failSt]); return NO; }
+    unsigned long long sz = [[NSFileManager defaultManager] attributesOfItemAtPath:dstURL.path error:nil].fileSize;
+    double sec = totalFrames / 16000.0;
+    NSLog(@"[XhsVoice] native aac encoded bytes=%llu frames=%llu dur=%.3fs bitrate=%.1fkbps", sz, totalFrames, sec, sec > 0 ? (sz * 8.0 / sec / 1000.0) : 0.0);
+    if (sz < 100 || totalFrames == 0) { [[NSFileManager defaultManager] removeItemAtURL:dstURL error:nil]; if (error) *error = MVCloudError(@"AAC编码输出为空"); return NO; }
+    return YES;
+}
+
+- (void)prepareNativeVoiceForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
+    NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (clean.length == 0) { if (completion) completion(nil, MVCloudError(@"没有可合成的文字")); return; }
+    [self prepareM4AForText:clean rate:rate completion:^(NSURL *m4aURL, NSError *err) {
+        if (!m4aURL) { if (completion) completion(nil, err); return; }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            long long ms = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+            NSString *name = [NSString stringWithFormat:@"audio_cache_%lld.aac", ms];
+            NSURL *aac = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+            NSError *e = nil;
+            BOOL ok = [self encodeADTSAACFromURL:m4aURL toURL:aac error:&e];
+            [[NSFileManager defaultManager] removeItemAtURL:m4aURL error:nil];
+            if (!ok) NSLog(@"[XhsVoice] native aac encode failed: %@; fallback to m4a", e.localizedDescription);
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? aac : m4aURL, ok ? nil : e); });
+        });
+    }];
+}
+
 @end
