@@ -1,0 +1,9 @@
+Package: com.sanjianke.wanjigate
+Name: 三剑客改机 · 卡密授权
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: 三剑客改机（com.doubao.fakeloc）卡密授权层：未激活或过期时显示全屏激活界面，输入卡密激活后放行进入三剑客改机；一卡一机，首次激活开始计时，联系方式 QQ：909211005。
+Maintainer: 三剑客玩机
+Author: 三剑客玩机
+Section: Tweaks
+Depends: firmware (>= 15.0), mobilesubstrate | ellekit
