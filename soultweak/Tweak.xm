@@ -863,6 +863,10 @@ static void MVInstallTriggerHooks(void) {
 %ctor {
     NSLog(@"[SoulVoice] loaded in %@", NSBundle.mainBundle.bundleIdentifier);
     [NSUserDefaults.standardUserDefaults registerDefaults:@{kMVKeyPrefix: @"11"}];
-    MVInstallHooks();
-    MVInstallTriggerHooks();
+    // 重活放到启动完成之后，避免 scene-create watchdog（CPU 时间 3.3s 上限）
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        MVInstallHooks();
+        MVInstallTriggerHooks();
+        NSLog(@"[SoulVoice] hooks installed (deferred)");
+    });
 }
