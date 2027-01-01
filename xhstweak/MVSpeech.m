@@ -387,6 +387,17 @@ static NSError *MVCloudError(NSString *msg) {
     st = ExtAudioFileSetProperty(dstRef, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm), &pcm);
     if (st != noErr) { ExtAudioFileDispose(srcRef); ExtAudioFileDispose(dstRef); if (error) *error = MVCloudError(@"设置AAC输入格式失败"); return NO; }
 
+    // 对齐小红书原生录音参数：AAC-LC 16kHz mono 32kbps
+    AudioConverterRef conv = NULL;
+    UInt32 convSize = sizeof(conv);
+    if (ExtAudioFileGetProperty(dstRef, kExtAudioFileProperty_AudioConverter, &convSize, &conv) == noErr && conv != NULL) {
+        UInt32 bitRate = 32000;
+        OSStatus bst = AudioConverterSetProperty(conv, kAudioConverterEncodeBitRate, sizeof(bitRate), &bitRate);
+        NSLog(@"[XhsVoice] set aac bitrate=%u status=%d", (unsigned)bitRate, (int)bst);
+    } else {
+        NSLog(@"[XhsVoice] aac converter unavailable, keep default bitrate");
+    }
+
     const UInt32 kChunk = 1024;
     void *buf = calloc(1, kChunk * pcm.mBytesPerFrame);
     AudioBufferList abl;
