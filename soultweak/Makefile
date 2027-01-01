@@ -3,9 +3,9 @@ ARCHS = arm64 arm64e
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = SoulVoice
-SoulVoice_FILES = Tweak.xm MVSpeech.m
-SoulVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles -Wno-unused-function -Wno-error=unused-function
-SoulVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
+TWEAK_NAME = FLSoulVoice
+FLSoulVoice_FILES = Tweak.xm MVSpeech.m
+FLSoulVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles -Wno-unused-function -Wno-error=unused-function
+FLSoulVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
 
 include $(THEOS_MAKE_PATH)/tweak.mk
