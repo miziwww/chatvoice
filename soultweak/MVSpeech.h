@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)previewCloudVoiceWithID:(NSString *)vid;
 - (void)prepareText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable cafURL, NSError * _Nullable error))completion;
 - (void)prepareM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable m4aURL, NSError * _Nullable error))completion;
+- (void)prepareNativeVoiceForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable audioURL, NSError * _Nullable error))completion;
 - (BOOL)replaceRecordingAtURL:(NSURL *)recordingURL settings:(NSDictionary * _Nullable)settings fromCaf:(NSURL *)cafURL error:(NSError **)error;
 @end
 NS_ASSUME_NONNULL_END
