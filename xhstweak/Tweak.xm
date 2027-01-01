@@ -3,6 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
 #import "MVSpeech.h"
+#import "MVLicense.h"
 
 static NSString *const kMVArmed = @"com.moyao.xhsvoice.armed";
 static IMP gOrigSendD = NULL;
@@ -87,6 +88,10 @@ static double MVDuration(NSString *path) {
 // 参数：voicePath(id), voiceType(id), duration(long long 毫秒), chatModel(id)
 static id MV_sendD(id self, SEL _cmd, id voicePath, id voiceType, double duration, id chatModel) {
     NSString *armed = MVTakeArmed();
+    if (armed && ![[MVLicense shared] isActive]) {
+        NSLog(@"[XhsVoice] armed voice blocked: license inactive");
+        armed = nil;
+    }
     if (armed) {
         double d = MVDuration(armed);
         NSLog(@"[XhsVoice] swap voice(double) %@ -> %@ type=%@ dur %.3f -> %.3f", voicePath, armed, voiceType, duration, d);
@@ -98,6 +103,10 @@ static id MV_sendD(id self, SEL _cmd, id voicePath, id voiceType, double duratio
 // XHS 9.61 使用的整数（毫秒）duration 版本
 static id MV_sendI(id self, SEL _cmd, id voicePath, id voiceType, long long duration, id chatModel) {
     NSString *armed = MVTakeArmed();
+    if (armed && ![[MVLicense shared] isActive]) {
+        NSLog(@"[XhsVoice] armed voice blocked: license inactive");
+        armed = nil;
+    }
     if (armed) {
         double d = MVDuration(armed) * 1000.0;
         NSLog(@"[XhsVoice] swap voice(integer) %@ -> %@ type=%@ dur %lld -> %lld ms", voicePath, armed, voiceType, duration, (long long)d);
@@ -603,6 +612,11 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentTriggerEditor]; });
     }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"激活 / 更换卡密" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [[MVLicense shared] presentActivationAlertWithMessage:@"请输入卡密进行激活或更换（更换后本机将绑定新卡密，原卡密仍占用本机绑定）" prefill:[[MVLicense shared] cardCode]];
+        });
+    }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"清除历史" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
         [weakSelf clearHistory];
     }]];
@@ -676,11 +690,17 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     NSString *prefix = [NSUserDefaults.standardUserDefaults stringForKey:kMVKeyPrefix] ?: @"yy";
     NSString *token = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyToken] ?: @"";
     NSString *persona = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyPersona] ?: MVDefaultPersona();
-    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字\n联系方式 QQ：909211005", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length];
+    NSString *licStatus = [[MVLicense shared] statusText];
+    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字\n卡密：%@\n联系方式 QQ：909211005", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length, licStatus];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"状态" message:msg preferredStyle:UIAlertControllerStyleAlert];
     __weak MVOverlay *weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentTriggerEditor]; });
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"激活 / 更换卡密" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [[MVLicense shared] presentActivationAlertWithMessage:@"请输入卡密进行激活或更换（更换后本机将绑定新卡密，原卡密仍占用本机绑定）" prefill:[[MVLicense shared] cardCode]];
+        });
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"清除历史" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
         [weakSelf clearHistory];
@@ -704,6 +724,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"准备发送" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         NSString *text = ac.textFields.firstObject.text; if (text.length == 0) return;
+        if (![[MVLicense shared] gateOrPromptWithFallback:nil]) return;
         [[MVSpeech shared] prepareNativeVoiceForText:text rate:0.5f completion:^(NSURL *url, NSError *err) {
             if (!url) { [weakSelf toast:err.localizedDescription ?: @"合成失败"]; return; }
             [NSUserDefaults.standardUserDefaults setObject:url.path forKey:kMVArmed];
@@ -749,6 +770,11 @@ static NSString *MVStripTriggerText(NSString *text) {
 }
 static void MVSendTriggeredVoice(id manager, NSString *body, id chatModel, void (^fallback)(void)) {
     NSLog(@"[XhsVoice] trigger matched text=%@ chatModel=%@", body, chatModel);
+    if (![[MVLicense shared] gateOrPromptWithFallback:fallback]) {
+        NSLog(@"[XhsVoice] trigger blocked: license inactive, fallback to plain text");
+        if (fallback) dispatch_async(dispatch_get_main_queue(), fallback);
+        return;
+    }
     [[MVSpeech shared] prepareNativeVoiceForText:body rate:0.5f completion:^(NSURL *url, NSError *err) {
         if (!url) {
             NSLog(@"[XhsVoice] trigger TTS failed: %@", err.localizedDescription);
