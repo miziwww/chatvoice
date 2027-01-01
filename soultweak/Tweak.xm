@@ -509,12 +509,13 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     NSMutableArray *arr = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-        b.frame = CGRectMake(0, 0, 56.0, 56.0);
-        b.layer.cornerRadius = 28.0;
+        b.frame = CGRectMake(0, 0, 38.0, 38.0);
+        b.layer.cornerRadius = 19.0;
         b.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.96];
         [b setTitle:titles[i] forState:UIControlStateNormal];
         [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        b.titleLabel.font = [UIFont boldSystemFontOfSize:15.0];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:12.5];
+        b.titleLabel.adjustsFontSizeToFitWidth = YES;
         b.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
         b.hidden = YES; b.alpha = 0.0;
         [b addTarget:self action:NSSelectorFromString(sels[i]) forControlEvents:UIControlEventTouchUpInside];
@@ -537,20 +538,21 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     CGFloat bx = self.dockLeft ? -10.0 : (w - 46.0);
     CGFloat by = self.anchorY;
     if (by < 44.0) by = 44.0;
+    // 展开后下方要容纳 5 个 38pt 按钮（中心间距 44pt，首项中心在气泡中心下 55pt）
     CGFloat maxY = h * 0.767 - 68.0;
+    CGFloat fit = h - 294.0;
+    if (fit < maxY) maxY = fit;
     if (by > maxY) by = maxY;
     self.anchorY = by;
     return CGRectMake(bx, by, 56.0, 56.0);
 }
 - (void)layoutQuickButtonsAround:(CGPoint)bc {
-    CGFloat far = self.dockLeft ? 106.0 : -106.0;
-    CGFloat near = self.dockLeft ? 35.0 : -35.0;
-    CGFloat colX[5] = { far, near, far, near, near };
-    CGFloat rowY[5] = { 32.0, 32.0, 97.0, 97.0, 164.0 };
+    // 5 个 38pt 小圆钮竖直排在气泡正下方：中心 (bc.x, bc.y + 55 + i*44)
     for (NSUInteger i = 0; i < self.quickButtons.count; i++) {
         UIButton *b = self.quickButtons[i];
         b.transform = CGAffineTransformIdentity;
-        if (i < 5) b.frame = CGRectMake(bc.x + colX[i] - 28.0, bc.y + rowY[i] - 28.0, 56.0, 56.0);
+        CGPoint c = CGPointMake(bc.x, bc.y + 55.0 + 44.0 * (CGFloat)i);
+        b.frame = CGRectMake(c.x - 19.0, c.y - 19.0, 38.0, 38.0);
     }
 }
 - (void)applyMenuLayoutAnimated:(BOOL)animated {
@@ -574,12 +576,8 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.4 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
             self.button.frame = expFrame;
         } completion:nil];
-        // 快捷按钮从气泡当前中心按行错峰弹簧弹出（与陌陌布局一致：2 列 + 底部状态）
+        // 小按钮沿气泡正下方依次弹出（轻微错峰）
         CGPoint origin = self.button.center;
-        CGFloat far = self.dockLeft ? 106.0 : -106.0;
-        CGFloat near = self.dockLeft ? 35.0 : -35.0;
-        CGFloat colX[5] = { far, near, far, near, near };
-        CGFloat rowY[5] = { 32.0, 32.0, 97.0, 97.0, 164.0 };
         for (NSUInteger i = 0; i < self.quickButtons.count; i++) {
             UIButton *b = self.quickButtons[i];
             [b.layer removeAllAnimations];
@@ -588,9 +586,9 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
             b.center = origin;
             b.alpha = 0.0;
             b.transform = CGAffineTransformMakeScale(0.25, 0.25);
-            CGPoint target = CGPointMake(expCenter.x + (i < 5 ? colX[i] : 0.0), expCenter.y + (i < 5 ? rowY[i] : 0.0));
-            NSTimeInterval delay = (i == 2 || i == 3) ? 0.045 : (i == 4 ? 0.09 : 0.0);
-            [UIView animateWithDuration:0.46 delay:delay usingSpringWithDamping:0.64 initialSpringVelocity:0.6 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            CGPoint target = CGPointMake(expCenter.x, expCenter.y + 55.0 + 44.0 * (CGFloat)i);
+            NSTimeInterval delay = 0.028 * (NSTimeInterval)i;
+            [UIView animateWithDuration:0.42 delay:delay usingSpringWithDamping:0.66 initialSpringVelocity:0.6 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
                 b.center = target;
                 b.alpha = 1.0;
                 b.transform = CGAffineTransformIdentity;
