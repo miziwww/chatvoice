@@ -41,7 +41,16 @@
 - (AVSpeechUtterance *)utteranceForText:(NSString *)text rate:(float)rate {
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
     u.voice = [self currentVoice];
-    u.rate = (rate > 0.0f) ? rate : AVSpeechUtteranceDefaultSpeechRate;
+    float mult = 1.0f;
+    id sp = [NSUserDefaults.standardUserDefaults objectForKey:@"com.moyao.voice.speed"];
+    if ([sp respondsToSelector:@selector(floatValue)]) mult = [sp floatValue];
+    if (mult < 0.5f) mult = 0.5f;
+    if (mult > 2.0f) mult = 2.0f;
+    float base = AVSpeechUtteranceDefaultSpeechRate;
+    float r = base * mult;
+    if (r < 0.05f) r = 0.05f;
+    if (r > AVSpeechUtteranceMaximumSpeechRate) r = AVSpeechUtteranceMaximumSpeechRate;
+    u.rate = r;
     u.pitchMultiplier = 1.0f; u.volume = 1.0f;
     return u;
 }
