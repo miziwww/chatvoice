@@ -483,14 +483,14 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }
     CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.frame = CGRectMake(w - 28.0, h * 0.251, 56.0, 56.0);
+    btn.frame = CGRectMake(w - 46.0, h * 0.251, 56.0, 56.0);
     btn.layer.cornerRadius = 28.0;
     btn.backgroundColor = [UIColor colorWithRed:0.86 green:0.12 blue:0.12 alpha:0.96];
     btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     btn.clipsToBounds = YES;
-    UIView *e1 = [[UIView alloc] initWithFrame:CGRectMake(15, 18, 9, 15)];
+    UIView *e1 = [[UIView alloc] initWithFrame:CGRectMake(15, 23, 9, 9)];
     e1.backgroundColor = UIColor.whiteColor; e1.layer.cornerRadius = 4.5; e1.userInteractionEnabled = NO;
-    UIView *e2 = [[UIView alloc] initWithFrame:CGRectMake(31, 18, 9, 15)];
+    UIView *e2 = [[UIView alloc] initWithFrame:CGRectMake(31, 23, 9, 9)];
     e2.backgroundColor = UIColor.whiteColor; e2.layer.cornerRadius = 4.5; e2.userInteractionEnabled = NO;
     [btn addSubview:e1]; [btn addSubview:e2];
     UITapGestureRecognizer *st = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleSingleTap)];
@@ -504,8 +504,8 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     self.dockLeft = NO;
     self.expanded = NO;
     self.anchorY = h * 0.251;
-    NSArray *titles = @[@"音色", @"语速", @"人设", @"状态"];
-    NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickPersona", @"onQuickStatus"];
+    NSArray *titles = @[@"音色", @"语速", @"拼接", @"人设", @"状态"];
+    NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickSplice", @"onQuickPersona", @"onQuickStatus"];
     NSMutableArray *arr = [NSMutableArray array];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -527,56 +527,113 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 - (void)applyMenuLayoutAnimated:(BOOL)animated {
     UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
     CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
-    CGFloat bx = self.dockLeft ? (self.expanded ? 8.0 : -28.0) : (self.expanded ? w - 64.0 : w - 28.0);
+    CGFloat bx = self.dockLeft ? -10.0 : (w - 46.0);
     CGFloat by = self.anchorY;
     CGFloat maxY = h * 0.767 - 68.0;
-    if (by < 50.0) by = 50.0;
+    if (by < 44.0) by = 44.0;
     if (by > maxY) by = maxY;
     self.anchorY = by;
     CGRect bubbleFrame = CGRectMake(bx, by, 56.0, 56.0);
-    CGFloat qA = self.dockLeft ? bx + 64.0 : bx - 64.0;
-    CGFloat qB = self.dockLeft ? bx + 6.0 : bx - 6.0;
-    CGFloat d1 = h * 0.075, d2 = h * 0.154, d3 = h * 0.233;
-    NSArray *frames = @[
-        [NSValue valueWithCGRect:CGRectMake(qA, by + d1, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(qB, by + d1, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(qB, by + d2, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(qB, by + d3, 56.0, 56.0)]
-    ];
+    CGPoint bc = CGPointMake(CGRectGetMidX(bubbleFrame), CGRectGetMidY(bubbleFrame));
+    // 与陌陌 MoAudio 悬浮窗一致的 2 列布局：
+    //   [音色  语速]
+    //   [拼接  人设]
+    //          [状态]
+    CGFloat far = self.dockLeft ? 106.0 : -106.0;
+    CGFloat near = self.dockLeft ? 35.0 : -35.0;
+    CGFloat colX[5] = { far, near, far, near, near };
+    CGFloat rowY[5] = { 32.0, 32.0, 97.0, 97.0, 164.0 };
     BOOL exp = self.expanded;
-    if (exp) for (UIButton *b in self.quickButtons) { b.hidden = NO; if (!animated) b.alpha = 1.0; }
-    void (^changes)(void) = ^{
+    if (!animated) {
+        self.button.transform = CGAffineTransformIdentity;
         self.button.frame = bubbleFrame;
-        for (NSUInteger i = 0; i < self.quickButtons.count && i < frames.count; i++) {
+        for (NSUInteger i = 0; i < self.quickButtons.count; i++) {
             UIButton *b = self.quickButtons[i];
-            b.frame = [frames[i] CGRectValue];
+            b.transform = CGAffineTransformIdentity;
+            CGPoint c = CGPointMake(bc.x + (i < 5 ? colX[i] : 0.0), bc.y + (i < 5 ? rowY[i] : 0.0));
+            b.frame = CGRectMake(c.x - 28.0, c.y - 28.0, 56.0, 56.0);
             b.alpha = exp ? 1.0 : 0.0;
+            b.hidden = !exp;
         }
-    };
-    if (animated) {
-        [UIView animateWithDuration:0.18 animations:changes completion:^(BOOL finished) {
-            if (!self.expanded) for (UIButton *b in self.quickButtons) b.hidden = YES;
-        }];
+        return;
+    }
+    self.button.frame = bubbleFrame;
+    if (exp) {
+        // 弹出：从气泡中心按行错峰弹簧展开
+        for (NSUInteger i = 0; i < self.quickButtons.count; i++) {
+            UIButton *b = self.quickButtons[i];
+            b.hidden = NO;
+            b.center = bc;
+            b.alpha = 0.0;
+            b.transform = CGAffineTransformMakeScale(0.15, 0.15);
+            CGPoint target = CGPointMake(bc.x + (i < 5 ? colX[i] : 0.0), bc.y + (i < 5 ? rowY[i] : 0.0));
+            NSTimeInterval delay = (i == 2 || i == 3) ? 0.05 : (i == 4 ? 0.10 : 0.0);
+            [UIView animateWithDuration:0.42 delay:delay usingSpringWithDamping:0.62 initialSpringVelocity:0.7 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+                b.center = target;
+                b.alpha = 1.0;
+                b.transform = CGAffineTransformIdentity;
+            } completion:nil];
+        }
+        self.button.transform = CGAffineTransformMakeScale(0.9, 0.9);
+        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0.8 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.button.transform = CGAffineTransformIdentity;
+        } completion:nil];
     } else {
-        changes();
-        if (!exp) for (UIButton *b in self.quickButtons) b.hidden = YES;
+        // 回收：全部收拢回气泡中心并缩小消失
+        [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.button.transform = CGAffineTransformIdentity;
+            self.button.frame = bubbleFrame;
+            for (UIButton *b in self.quickButtons) {
+                b.center = bc;
+                b.transform = CGAffineTransformMakeScale(0.1, 0.1);
+                b.alpha = 0.0;
+            }
+        } completion:^(BOOL finished) {
+            if (!self.expanded) {
+                for (UIButton *b in self.quickButtons) { b.hidden = YES; b.transform = CGAffineTransformIdentity; }
+            }
+        }];
+        [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.button.transform = CGAffineTransformMakeScale(1.07, 1.07);
+        } completion:^(BOOL finished) {
+            [UIView animateWithDuration:0.15 animations:^{ self.button.transform = CGAffineTransformIdentity; }];
+        }];
     }
 }
-- (void)onQuickVoice { [self presentVoicePicker]; }
-- (void)onQuickSpeed { [self presentSpeedPanel]; }
-- (void)onQuickSplice { [self presentSplicePanel]; }
-- (void)onQuickPersona { [self presentPersonaPanel]; }
-- (void)onQuickStatus { [self presentStatusPanel]; }
+- (void)collapseThenPresent:(void (^)(void))present {
+    if (self.expanded) {
+        self.expanded = NO;
+        [self applyMenuLayoutAnimated:YES];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), present);
+    } else {
+        present();
+    }
+}
+- (void)onQuickVoice { [self collapseThenPresent:^{ [self presentVoicePicker]; }]; }
+- (void)onQuickSpeed { [self collapseThenPresent:^{ [self presentSpeedPanel]; }]; }
+- (void)onQuickSplice { [self collapseThenPresent:^{ [self presentSplicePanel]; }]; }
+- (void)onQuickPersona { [self collapseThenPresent:^{ [self presentPersonaPanel]; }]; }
+- (void)onQuickStatus { [self collapseThenPresent:^{ [self presentStatusPanel]; }]; }
 - (void)onBubbleSingleTap { [self toggleExpanded]; }
 - (void)onBubbleLongPress:(UILongPressGestureRecognizer *)g {
     if (g.state == UIGestureRecognizerStateBegan) [self onTap];
 }
 - (void)onBubblePan:(UIPanGestureRecognizer *)g {
     UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
-    if (g.state == UIGestureRecognizerStateChanged) {
+    if (g.state == UIGestureRecognizerStateBegan) {
+        if (self.expanded) {
+            self.expanded = NO;
+            for (UIButton *b in self.quickButtons) { b.hidden = YES; b.alpha = 0.0; b.transform = CGAffineTransformIdentity; }
+        }
+    } else if (g.state == UIGestureRecognizerStateChanged) {
         CGPoint t = [g translationInView:win];
-        self.button.center = CGPointMake(self.button.center.x + t.x, self.button.center.y + t.y);
-        for (UIButton *b in self.quickButtons) b.center = CGPointMake(b.center.x + t.x, b.center.y + t.y);
+        CGPoint c = CGPointMake(self.button.center.x + t.x, self.button.center.y + t.y);
+        CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
+        if (c.x < 18.0) c.x = 18.0;
+        if (c.x > w - 18.0) c.x = w - 18.0;
+        if (c.y < 58.0) c.y = 58.0;
+        if (c.y > h * 0.767 - 40.0) c.y = h * 0.767 - 40.0;
+        self.button.center = c;
         [g setTranslation:CGPointZero inView:win];
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled || g.state == UIGestureRecognizerStateFailed) {
         CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
@@ -584,9 +641,24 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         self.dockLeft = (c.x < w / 2.0);
         self.anchorY = c.y - 28.0;
         CGFloat maxY = h * 0.767 - 68.0;
-        if (self.anchorY < 50.0) self.anchorY = 50.0;
+        if (self.anchorY < 44.0) self.anchorY = 44.0;
         if (self.anchorY > maxY) self.anchorY = maxY;
-        [self applyMenuLayoutAnimated:YES];
+        CGRect target = CGRectMake(self.dockLeft ? -10.0 : (w - 46.0), self.anchorY, 56.0, 56.0);
+        // 隐藏的快捷按钮同步到新位置
+        CGPoint bc = CGPointMake(CGRectGetMidX(target), CGRectGetMidY(target));
+        CGFloat far = self.dockLeft ? 106.0 : -106.0;
+        CGFloat near = self.dockLeft ? 35.0 : -35.0;
+        CGFloat colX[5] = { far, near, far, near, near };
+        CGFloat rowY[5] = { 32.0, 32.0, 97.0, 97.0, 164.0 };
+        for (NSUInteger i = 0; i < self.quickButtons.count; i++) {
+            UIButton *b = self.quickButtons[i];
+            b.hidden = YES; b.alpha = 0.0; b.transform = CGAffineTransformIdentity;
+            if (i < 5) b.frame = CGRectMake(bc.x + colX[i] - 28.0, bc.y + rowY[i] - 28.0, 56.0, 56.0);
+        }
+        // 贴边吸附回收（弹簧）
+        [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.button.frame = target;
+        } completion:nil];
     }
 }
 - (void)toggleExpanded {
