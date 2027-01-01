@@ -64,17 +64,22 @@ static NSString *MVTakeArmed(void) {
     return nil;
 }
 static double MVDuration(NSString *path) {
-    AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
-    double d = CMTimeGetSeconds(a.duration);
-    if (d > 0 && d < 3600) return d;
+    // 优先用 AudioFile 解析真实帧数（ADTS/MP4 都适用），避免 AVURLAsset 对 ADTS 的码率估算偏差
     AudioFileID af = NULL;
     if (AudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], kAudioFileReadPermission, 0, &af) == noErr && af) {
-        Float64 est = 0; UInt32 esz = sizeof(est);
-        OSStatus st = AudioFileGetProperty(af, kAudioFilePropertyEstimatedDuration, &esz, &est);
-        AudioFileClose(af);
-        if (st == noErr && est > 0 && est < 3600) return est;
+        UInt64 packets = 0; UInt32 psz = sizeof(packets);
+        AudioStreamBasicDescription f = {0}; UInt32 fsz = sizeof(f);
+        if (AudioFileGetProperty(af, kAudioFilePropertyAudioDataPacketCount, &psz, &packets) == noErr &&
+            AudioFileGetProperty(af, kAudioFilePropertyDataFormat, &fsz, &f) == noErr &&
+            f.mSampleRate > 0 && f.mFramesPerPacket > 0 && packets > 0) {
+            AudioFileClose(af);
+            double d = (double)packets * (double)f.mFramesPerPacket / (double)f.mSampleRate;
+            if (d > 0 && d < 3600) return d;
+        } else AudioFileClose(af);
     }
-    return 1.0;
+    AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+    double d = CMTimeGetSeconds(a.duration);
+    return (d > 0 && d < 3600) ? d : 1.0;
 }
 
 #pragma mark - 发送 hook：sendVoiceMessageWithvoicePath:voiceType:duration:chatModel:
