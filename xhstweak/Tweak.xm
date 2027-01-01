@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
 #import "MVSpeech.h"
 
@@ -65,7 +66,15 @@ static NSString *MVTakeArmed(void) {
 static double MVDuration(NSString *path) {
     AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
     double d = CMTimeGetSeconds(a.duration);
-    return (d > 0 && d < 3600) ? d : 1.0;
+    if (d > 0 && d < 3600) return d;
+    AudioFileID af = NULL;
+    if (AudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], kAudioFileReadPermission, 0, &af) == noErr && af) {
+        Float64 est = 0; UInt32 esz = sizeof(est);
+        OSStatus st = AudioFileGetProperty(af, kAudioFilePropertyEstimatedDuration, &esz, &est);
+        AudioFileClose(af);
+        if (st == noErr && est > 0 && est < 3600) return est;
+    }
+    return 1.0;
 }
 
 #pragma mark - 发送 hook：sendVoiceMessageWithvoicePath:voiceType:duration:chatModel:
@@ -690,7 +699,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"准备发送" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         NSString *text = ac.textFields.firstObject.text; if (text.length == 0) return;
-        [[MVSpeech shared] prepareM4AForText:text rate:0.5f completion:^(NSURL *url, NSError *err) {
+        [[MVSpeech shared] prepareNativeVoiceForText:text rate:0.5f completion:^(NSURL *url, NSError *err) {
             if (!url) { [weakSelf toast:err.localizedDescription ?: @"合成失败"]; return; }
             [NSUserDefaults.standardUserDefaults setObject:url.path forKey:kMVArmed];
             [NSUserDefaults.standardUserDefaults synchronize];
@@ -735,7 +744,7 @@ static NSString *MVStripTriggerText(NSString *text) {
 }
 static void MVSendTriggeredVoice(id manager, NSString *body, id chatModel, void (^fallback)(void)) {
     NSLog(@"[XhsVoice] trigger matched text=%@ chatModel=%@", body, chatModel);
-    [[MVSpeech shared] prepareM4AForText:body rate:0.5f completion:^(NSURL *url, NSError *err) {
+    [[MVSpeech shared] prepareNativeVoiceForText:body rate:0.5f completion:^(NSURL *url, NSError *err) {
         if (!url) {
             NSLog(@"[XhsVoice] trigger TTS failed: %@", err.localizedDescription);
             if (fallback) dispatch_async(dispatch_get_main_queue(), fallback);
