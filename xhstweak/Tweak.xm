@@ -358,6 +358,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         NSInteger i = 0;
         for (NSDictionary *g in groups) {
             NSString *n = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
+            if ([n containsString:@"墨钥"]) n = [n stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
             [weakSelf.tabs insertSegmentWithTitle:n atIndex:i animated:NO];
             i++;
         }
@@ -391,6 +392,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }
     self.filtered = out;
     NSString *gname = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
+    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
     self.headerLabel.text = [NSString stringWithFormat:@"%@ · %lu 个 · 当前音色：%@", gname, (unsigned long)out.count, [[MVSpeech shared] currentVoiceName]];
     [self.table reloadData];
 }
@@ -427,9 +429,27 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         NSDictionary *g = self.groups[(NSUInteger)self.groupIndex];
         if ([g[@"name"] isKindOfClass:[NSString class]]) gname = g[@"name"];
     }
-    [[MVSpeech shared] selectCloudVoiceWithID:vid name:name desc:desc group:gname];
-    [[MVSpeech shared] previewCloudVoiceWithID:vid];
-    [self applyFilter];
+    if ([gname containsString:@"墨钥"]) gname = [gname stringByReplacingOccurrencesOfString:@"墨钥" withString:@"艾米"];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:desc preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak MVVoicePanel *weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"选择并输入" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[MVSpeech shared] selectCloudVoiceWithID:vid name:name desc:desc group:gname];
+        [weakSelf dismissViewControllerAnimated:YES completion:^{
+            Class oc = NSClassFromString(@"MVOverlay");
+            id ov = [oc performSelector:@selector(shared)];
+            [ov performSelector:@selector(onTap) withObject:nil afterDelay:0.4];
+        }];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"试听" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[MVSpeech shared] previewCloudVoiceWithID:vid];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"设定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[MVSpeech shared] selectCloudVoiceWithID:vid name:name desc:desc group:gname];
+        [weakSelf applyFilter];
+        [weakSelf dismissViewControllerAnimated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 @end
 
@@ -466,15 +486,14 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     lp.minimumPressDuration = 0.55;
     [btn addGestureRecognizer:dt]; [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp];
     [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
-    NSArray *titles = @[@"音色", @"语速", @"拼接", @"人设", @"状态"];
-    NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickSplice", @"onQuickPersona", @"onQuickStatus"];
+    NSArray *titles = @[@"音色", @"语速", @"人设", @"状态"];
+    NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickPersona", @"onQuickStatus"];
     NSMutableArray *arr = [NSMutableArray array];
     CGFloat leftX = w - 128.0, rightX = w - 70.0;
     CGFloat row1 = h * 0.326, row2 = h * 0.405, row3 = h * 0.484;
     NSArray *frames = @[
         [NSValue valueWithCGRect:CGRectMake(leftX, row1, 56.0, 56.0)],
         [NSValue valueWithCGRect:CGRectMake(rightX, row1, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(leftX, row2, 56.0, 56.0)],
         [NSValue valueWithCGRect:CGRectMake(rightX, row2, 56.0, 56.0)],
         [NSValue valueWithCGRect:CGRectMake(rightX, row3, 56.0, 56.0)]
     ];
@@ -595,12 +614,9 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 - (void)presentStatusPanel {
     NSString *vname = [[MVSpeech shared] currentVoiceName] ?: @"默认";
     NSString *prefix = [NSUserDefaults.standardUserDefaults stringForKey:kMVKeyPrefix] ?: @"yy";
-    NSString *splice = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeySplice] ?: MVDefaultSpliceText();
-    NSArray *lines = [splice componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    NSUInteger lineCount = 0; for (NSString *l in lines) if (l.length > 0) lineCount++;
     NSString *token = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyToken] ?: @"";
     NSString *persona = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyPersona] ?: MVDefaultPersona();
-    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\n拼接文本：%lu 行\nDeepSeek Token：%@\n人设：%lu 字", vname, MVStoredSpeed(), prefix, (unsigned long)lineCount, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length];
+    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"状态" message:msg preferredStyle:UIAlertControllerStyleAlert];
     __weak MVOverlay *weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -640,9 +656,6 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"语速" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentSpeedPanel]; });
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"拼接" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentSplicePanel]; });
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"人设" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf presentPersonaPanel]; });
