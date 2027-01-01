@@ -458,6 +458,8 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 @property (nonatomic, weak) UIButton *button;
 @property (nonatomic, strong) NSArray<UIButton *> *quickButtons;
 @property (nonatomic, assign) BOOL expanded;
+@property (nonatomic, assign) CGFloat anchorY;
+@property (nonatomic, assign) BOOL dockLeft;
 + (instancetype)shared;
 - (void)attachIfNeeded;
 @end
@@ -481,22 +483,19 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     UITapGestureRecognizer *st = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleSingleTap)];
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onBubbleLongPress:)];
     lp.minimumPressDuration = 0.55;
-    [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onBubblePan:)];
+    pan.maximumNumberOfTouches = 1;
+    [btn addGestureRecognizer:st]; [btn addGestureRecognizer:lp]; [btn addGestureRecognizer:pan];
     [win addSubview:btn]; self.button = btn; gMVHostWindow = win;
+    self.dockLeft = NO;
+    self.expanded = NO;
+    self.anchorY = h * 0.251;
     NSArray *titles = @[@"音色", @"语速", @"人设", @"状态"];
     NSArray *sels = @[@"onQuickVoice", @"onQuickSpeed", @"onQuickPersona", @"onQuickStatus"];
     NSMutableArray *arr = [NSMutableArray array];
-    CGFloat leftX = w - 128.0, rightX = w - 70.0;
-    CGFloat row1 = h * 0.326, row2 = h * 0.405, row3 = h * 0.484;
-    NSArray *frames = @[
-        [NSValue valueWithCGRect:CGRectMake(leftX, row1, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(rightX, row1, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(rightX, row2, 56.0, 56.0)],
-        [NSValue valueWithCGRect:CGRectMake(rightX, row3, 56.0, 56.0)]
-    ];
     for (NSUInteger i = 0; i < titles.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-        b.frame = [frames[i] CGRectValue];
+        b.frame = CGRectMake(0, 0, 56.0, 56.0);
         b.layer.cornerRadius = 28.0;
         b.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.96];
         [b setTitle:titles[i] forState:UIControlStateNormal];
@@ -509,7 +508,45 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
         [arr addObject:b];
     }
     self.quickButtons = arr;
-    self.expanded = NO;
+    [self applyMenuLayoutAnimated:NO];
+}
+- (void)applyMenuLayoutAnimated:(BOOL)animated {
+    UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
+    CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
+    CGFloat bx = self.dockLeft ? (self.expanded ? 8.0 : -28.0) : (self.expanded ? w - 64.0 : w - 28.0);
+    CGFloat by = self.anchorY;
+    CGFloat maxY = h * 0.767 - 68.0;
+    if (by < 50.0) by = 50.0;
+    if (by > maxY) by = maxY;
+    self.anchorY = by;
+    CGRect bubbleFrame = CGRectMake(bx, by, 56.0, 56.0);
+    CGFloat qA = self.dockLeft ? bx + 64.0 : bx - 64.0;
+    CGFloat qB = self.dockLeft ? bx + 6.0 : bx - 6.0;
+    CGFloat d1 = h * 0.075, d2 = h * 0.154, d3 = h * 0.233;
+    NSArray *frames = @[
+        [NSValue valueWithCGRect:CGRectMake(qA, by + d1, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(qB, by + d1, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(qB, by + d2, 56.0, 56.0)],
+        [NSValue valueWithCGRect:CGRectMake(qB, by + d3, 56.0, 56.0)]
+    ];
+    BOOL exp = self.expanded;
+    if (exp) for (UIButton *b in self.quickButtons) { b.hidden = NO; if (!animated) b.alpha = 1.0; }
+    void (^changes)(void) = ^{
+        self.button.frame = bubbleFrame;
+        for (NSUInteger i = 0; i < self.quickButtons.count && i < frames.count; i++) {
+            UIButton *b = self.quickButtons[i];
+            b.frame = [frames[i] CGRectValue];
+            b.alpha = exp ? 1.0 : 0.0;
+        }
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.18 animations:changes completion:^(BOOL finished) {
+            if (!self.expanded) for (UIButton *b in self.quickButtons) b.hidden = YES;
+        }];
+    } else {
+        changes();
+        if (!exp) for (UIButton *b in self.quickButtons) b.hidden = YES;
+    }
 }
 - (void)onQuickVoice { [self presentVoicePicker]; }
 - (void)onQuickSpeed { [self presentSpeedPanel]; }
@@ -517,22 +554,30 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 - (void)onQuickPersona { [self presentPersonaPanel]; }
 - (void)onQuickStatus { [self presentStatusPanel]; }
 - (void)onBubbleSingleTap { [self toggleExpanded]; }
-- (void)onBubbleDoubleTap { [self toggleExpanded]; }
 - (void)onBubbleLongPress:(UILongPressGestureRecognizer *)g {
     if (g.state == UIGestureRecognizerStateBegan) [self onTap];
 }
+- (void)onBubblePan:(UIPanGestureRecognizer *)g {
+    UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
+    if (g.state == UIGestureRecognizerStateChanged) {
+        CGPoint t = [g translationInView:win];
+        self.button.center = CGPointMake(self.button.center.x + t.x, self.button.center.y + t.y);
+        for (UIButton *b in self.quickButtons) b.center = CGPointMake(b.center.x + t.x, b.center.y + t.y);
+        [g setTranslation:CGPointZero inView:win];
+    } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled || g.state == UIGestureRecognizerStateFailed) {
+        CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
+        CGPoint c = self.button.center;
+        self.dockLeft = (c.x < w / 2.0);
+        self.anchorY = c.y - 28.0;
+        CGFloat maxY = h * 0.767 - 68.0;
+        if (self.anchorY < 50.0) self.anchorY = 50.0;
+        if (self.anchorY > maxY) self.anchorY = maxY;
+        [self applyMenuLayoutAnimated:YES];
+    }
+}
 - (void)toggleExpanded {
     self.expanded = !self.expanded;
-    UIWindow *win = self.button.window ?: gMVHostWindow; if (!win) return;
-    CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
-    BOOL exp = self.expanded;
-    if (exp) for (UIButton *b in self.quickButtons) { b.hidden = NO; b.alpha = 0.0; }
-    [UIView animateWithDuration:0.18 animations:^{
-        self.button.frame = CGRectMake(exp ? w - 64.0 : w - 28.0, h * 0.251, 56.0, 56.0);
-        for (UIButton *b in self.quickButtons) b.alpha = exp ? 1.0 : 0.0;
-    } completion:^(BOOL finished) {
-        if (!self.expanded) for (UIButton *b in self.quickButtons) b.hidden = YES;
-    }];
+    [self applyMenuLayoutAnimated:YES];
 }
 - (void)presentPluginMenu {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"插件菜单" message:nil preferredStyle:UIAlertControllerStyleAlert];
