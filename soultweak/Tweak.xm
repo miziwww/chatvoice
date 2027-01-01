@@ -248,6 +248,188 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 }
 @end
 
+#pragma mark - 官方云端音色选择面板
+
+@interface MVVoicePanel : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@property (nonatomic, strong) NSArray *groups;
+@property (nonatomic, strong) NSArray *filtered;
+@property (nonatomic, assign) NSInteger groupIndex;
+@property (nonatomic, copy) NSString *searchText;
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) UITextField *searchField;
+@property (nonatomic, strong) UILabel *headerLabel;
+@property (nonatomic, strong) UISegmentedControl *tabs;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UIView *card;
+@end
+
+@implementation MVVoicePanel
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    CGFloat w = self.view.bounds.size.width - 16.0;
+    CGFloat h = self.view.bounds.size.height - 40.0;
+    self.card = [[UIView alloc] initWithFrame:CGRectMake(8.0, 20.0, w, h)];
+    self.card.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
+    self.card.layer.cornerRadius = 16.0;
+    self.card.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.card];
+
+    UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
+    refresh.frame = CGRectMake(8, 8, 56, 34);
+    [refresh setTitle:@"刷新" forState:UIControlStateNormal];
+    refresh.titleLabel.font = [UIFont systemFontOfSize:16];
+    [refresh addTarget:self action:@selector(onRefresh) forControlEvents:UIControlEventTouchUpInside];
+    [self.card addSubview:refresh];
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(70, 8, w - 140, 34)];
+    title.text = @"选择音色";
+    title.font = [UIFont boldSystemFontOfSize:20];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.textColor = UIColor.blackColor;
+    title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.card addSubview:title];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(w - 46, 6, 38, 38);
+    [close setTitle:@"✕" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:20];
+    [close setTitleColor:UIColor.grayColor forState:UIControlStateNormal];
+    close.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [close addTarget:self action:@selector(onClose) forControlEvents:UIControlEventTouchUpInside];
+    [self.card addSubview:close];
+
+    self.searchField = [[UITextField alloc] initWithFrame:CGRectMake(12, 48, w - 24, 36)];
+    self.searchField.backgroundColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    self.searchField.layer.cornerRadius = 10.0;
+    self.searchField.placeholder = @"搜索音色 / 分类";
+    self.searchField.font = [UIFont systemFontOfSize:15];
+    self.searchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.searchField.returnKeyType = UIReturnKeySearch;
+    self.searchField.delegate = self;
+    self.searchField.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.searchField addTarget:self action:@selector(onSearchChanged) forControlEvents:UIControlEventEditingChanged];
+    [self.card addSubview:self.searchField];
+
+    self.headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(14, 92, w - 28, 20)];
+    self.headerLabel.font = [UIFont systemFontOfSize:12];
+    self.headerLabel.textColor = UIColor.grayColor;
+    self.headerLabel.text = @"正在加载官方音色…";
+    self.headerLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.card addSubview:self.headerLabel];
+
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 118, w, h - 118 - 48) style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.rowHeight = 60.0;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.separatorInset = UIEdgeInsetsMake(0, 14, 0, 14);
+    self.table.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    self.table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.card addSubview:self.table];
+
+    self.tabs = [[UISegmentedControl alloc] initWithFrame:CGRectMake(12, h - 42, w - 24, 32)];
+    self.tabs.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    [self.tabs addTarget:self action:@selector(onTabChanged) forControlEvents:UIControlEventValueChanged];
+    [self.card addSubview:self.tabs];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spinner.center = CGPointMake(w / 2.0, h / 2.0);
+    self.spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [self.card addSubview:self.spinner];
+    [self.spinner startAnimating];
+    [self reloadGroups];
+}
+- (void)reloadGroups {
+    [self.spinner startAnimating];
+    self.headerLabel.text = @"正在加载官方音色…";
+    __weak MVVoicePanel *weakSelf = self;
+    [[MVSpeech shared] fetchVoiceGroupsWithCompletion:^(NSArray *groups, NSError *error) {
+        [weakSelf.spinner stopAnimating];
+        if (groups.count == 0) {
+            weakSelf.headerLabel.text = [@"加载失败：" stringByAppendingString:error.localizedDescription ?: @"请检查网络"];
+            return;
+        }
+        weakSelf.groups = groups;
+        [weakSelf.tabs removeAllSegments];
+        NSInteger i = 0;
+        for (NSDictionary *g in groups) {
+            NSString *n = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
+            [weakSelf.tabs insertSegmentWithTitle:n atIndex:i animated:NO];
+            i++;
+        }
+        if (weakSelf.groupIndex >= (NSInteger)groups.count) weakSelf.groupIndex = 0;
+        if (weakSelf.groupIndex < 0) weakSelf.groupIndex = 0;
+        weakSelf.tabs.selectedSegmentIndex = weakSelf.groupIndex;
+        [weakSelf applyFilter];
+    }];
+}
+- (void)onRefresh { [self reloadGroups]; }
+- (void)onClose { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)onTabChanged { self.groupIndex = self.tabs.selectedSegmentIndex; [self applyFilter]; }
+- (void)onSearchChanged { self.searchText = self.searchField.text ?: @""; [self applyFilter]; }
+- (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return YES; }
+- (void)textFieldDidBeginEditing:(UITextField *)textField { self.table.contentInset = UIEdgeInsetsMake(0, 0, 260, 0); }
+- (void)textFieldDidEndEditing:(UITextField *)textField { self.table.contentInset = UIEdgeInsetsZero; }
+- (void)applyFilter {
+    if (self.groups.count == 0) return;
+    NSInteger idx = self.groupIndex;
+    if (idx < 0 || idx >= (NSInteger)self.groups.count) idx = 0;
+    NSDictionary *g = self.groups[idx];
+    NSArray *voices = [g[@"voices"] isKindOfClass:[NSArray class]] ? g[@"voices"] : @[];
+    NSString *q = [self.searchText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *v in voices) {
+        if (![v isKindOfClass:[NSDictionary class]]) continue;
+        NSString *name = [v[@"name"] isKindOfClass:[NSString class]] ? v[@"name"] : @"";
+        NSString *desc = [v[@"desc"] isKindOfClass:[NSString class]] ? v[@"desc"] : @"";
+        if (q.length > 0 && ![name.lowercaseString containsString:q] && ![desc.lowercaseString containsString:q]) continue;
+        [out addObject:v];
+    }
+    self.filtered = out;
+    NSString *gname = [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"音色";
+    self.headerLabel.text = [NSString stringWithFormat:@"%@ · %lu 个 · 当前音色：%@", gname, (unsigned long)out.count, [[MVSpeech shared] currentVoiceName]];
+    [self.table reloadData];
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return (NSInteger)self.filtered.count; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *cid = @"mvVoiceCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cid];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
+    NSDictionary *v = self.filtered[(NSUInteger)indexPath.row];
+    NSString *name = [v[@"name"] isKindOfClass:[NSString class]] ? v[@"name"] : @"未命名音色";
+    NSString *desc = [v[@"desc"] isKindOfClass:[NSString class]] ? v[@"desc"] : @"";
+    BOOL avail = [v[@"available"] isKindOfClass:[NSNumber class]] ? [v[@"available"] boolValue] : YES;
+    cell.backgroundColor = [UIColor clearColor];
+    cell.textLabel.text = name;
+    cell.textLabel.font = [UIFont boldSystemFontOfSize:16];
+    cell.textLabel.textColor = avail ? UIColor.blackColor : UIColor.grayColor;
+    cell.detailTextLabel.text = avail ? desc : [NSString stringWithFormat:@"%@（暂不可用）", desc];
+    cell.detailTextLabel.textColor = UIColor.grayColor;
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    NSString *vid = [v[@"vid"] isKindOfClass:[NSString class]] ? v[@"vid"] : @"";
+    cell.accessoryType = [vid isEqualToString:[[MVSpeech shared] currentCloudVoiceID]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *v = self.filtered[(NSUInteger)indexPath.row];
+    BOOL avail = [v[@"available"] isKindOfClass:[NSNumber class]] ? [v[@"available"] boolValue] : YES;
+    if (!avail) return;
+    NSString *vid = [v[@"vid"] isKindOfClass:[NSString class]] ? v[@"vid"] : @"";
+    NSString *name = [v[@"name"] isKindOfClass:[NSString class]] ? v[@"name"] : @"";
+    NSString *desc = [v[@"desc"] isKindOfClass:[NSString class]] ? v[@"desc"] : @"";
+    NSString *gname = @"";
+    if (self.groupIndex >= 0 && self.groupIndex < (NSInteger)self.groups.count) {
+        NSDictionary *g = self.groups[(NSUInteger)self.groupIndex];
+        if ([g[@"name"] isKindOfClass:[NSString class]]) gname = g[@"name"];
+    }
+    [[MVSpeech shared] selectCloudVoiceWithID:vid name:name desc:desc group:gname];
+    [[MVSpeech shared] previewCloudVoiceWithID:vid];
+    [self applyFilter];
+}
+@end
+
 #pragma mark - 悬浮按钮
 @interface MVOverlay : NSObject
 @property (nonatomic, weak) UIButton *button;
@@ -276,27 +458,9 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     v.center = CGPointMake(v.center.x + p.x, v.center.y + p.y); [g setTranslation:CGPointZero inView:v.superview];
 }
 - (void)presentVoicePicker {
-    NSArray<AVSpeechSynthesisVoice *> *vs = [[MVSpeech shared] chineseVoices];
-    if (vs.count == 0) { [self toast:@"系统里没有可用的中文音色，请先在 设置 → 辅助功能 → 朗读内容 → 声音 中下载语音包"]; return; }
-    AVSpeechSynthesisVoice *cur = [[MVSpeech shared] currentVoice];
-    NSMutableArray *rows = [NSMutableArray array];
-    for (AVSpeechSynthesisVoice *v in vs) {
-        NSString *nm = v.name.length ? v.name : v.identifier;
-        [rows addObject:@[nm, v.language ?: @"", v.identifier ?: @"", v]];
-    }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择音色" message:[NSString stringWithFormat:@"当前：%@（共 %lu 个中文音色）", cur.name ?: @"默认", (unsigned long)vs.count] preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak MVOverlay *weakSelf = self;
-    for (NSArray *row in rows) {
-        AVSpeechSynthesisVoice *v = row[3];
-        BOOL isCur = [v.identifier isEqualToString:cur.identifier];
-        NSString *title = [NSString stringWithFormat:@"%@%@ · %@", isCur ? @"✓ " : @"", row[0], row[1]];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [[MVSpeech shared] selectVoiceIdentifier:v.identifier];
-            [weakSelf toast:[NSString stringWithFormat:@"已选择音色：%@（%@）", row[0], row[1]]];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [MVTopVC() presentViewController:sheet animated:YES completion:nil];
+    MVVoicePanel *p = [MVVoicePanel new];
+    p.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    [MVTopVC() presentViewController:p animated:YES completion:nil];
 }
 - (void)presentSpeedPanel {
     MVSpeedPanel *p = [MVSpeedPanel new];
