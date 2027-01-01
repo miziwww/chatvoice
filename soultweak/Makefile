@@ -6,6 +6,6 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = FLSoulVoice
 FLSoulVoice_FILES = Tweak.xm MVSpeech.m
 FLSoulVoice_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-error=arc-retain-cycles -Wno-unused-function -Wno-error=unused-function
-FLSoulVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia
+FLSoulVoice_FRAMEWORKS = UIKit AVFoundation CoreMedia AudioToolbox
 
 include $(THEOS_MAKE_PATH)/tweak.mk
