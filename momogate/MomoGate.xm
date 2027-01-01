@@ -1,234 +1,298 @@
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import <dlfcn.h>
+#import <mach-o/dyld.h>
+#import <time.h>
+#include <stdlib.h>
 #import "MVLicense.h"
 
-// 三剑客玩机 · 陌陌版卡密授权层
-// 陌陌语音插件（MoAudio）为闭源二进制，无法直接改动；本插件注入陌陌 App，
-// 未激活/过期时显示全屏激活界面，激活通过后放行进入陌陌。
+// 三剑客玩机 · 陌陌语音卡密授权层（0.2.0）
+// 不再拦截整个陌陌 App。陌陌保持正常使用；仅对陌陌语音插件（MoAudio）的功能做授权：
+//   1) 触发词：未激活/过期时 MoAudio 的触发前缀被临时替换为不可匹配的哨兵，不会转语音（按普通文字发送）；
+//      同时我们的发送钩子检测到用户输入了真实触发前缀时弹出卡密激活窗口；
+//   2) 悬浮球/语音面板：未激活/过期时点击悬浮球只弹激活窗口，不打开语音面板。
+// 激活成功后自动恢复触发前缀与全部语音功能。
 
-@interface MVGateVC : UIViewController <UITextFieldDelegate>
-@property (nonatomic, strong) UITextField *cardField;
-@property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UIButton *activateBtn;
-@property (nonatomic, copy) NSString *initialMessage;
-- (void)updateMessage:(NSString *)msg;
-@end
+// ---------------------------------------------------------------- MoAudio 运行时定位
+typedef NSString *(*MAPrefixFn)(void);
+static MAPrefixFn gMoPrefixFn = NULL;
+static char *gMoBase = NULL;
+static ptrdiff_t gPrefixSlot = 0;
+static NSString *gRealPrefix = nil;
+static NSString *gSentinel = nil;
+static BOOL gLastActive = NO;
+static time_t gLastPrompt = 0;
+static time_t gLastVerify = 0;
+static int gScanTicks = 0;
 
-static MVGateVC *gGate = nil;
-
-@interface MVGateVC ()
-@end
-
-@implementation MVGateVC
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.075 blue:0.115 alpha:1.0];
-    CGFloat W = self.view.bounds.size.width;
-    CGFloat H = self.view.bounds.size.height;
-
-    UILabel *brand = [[UILabel alloc] initWithFrame:CGRectMake(24, H * 0.13, W - 48, 22)];
-    brand.text = @"三剑客玩机";
-    brand.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    brand.textColor = [UIColor colorWithRed:0.45 green:0.52 blue:1.0 alpha:1.0];
-    brand.textAlignment = NSTextAlignmentCenter;
-    brand.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:brand];
-
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(24, H * 0.13 + 28, W - 48, 40)];
-    title.text = @"陌陌语音 · 卡密授权";
-    title.font = [UIFont boldSystemFontOfSize:27];
-    title.textColor = UIColor.whiteColor;
-    title.textAlignment = NSTextAlignmentCenter;
-    title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:title];
-
-    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(24, H * 0.13 + 76, W - 48, 44)];
-    desc.numberOfLines = 2;
-    desc.text = @"本插件为付费授权功能\n一卡一机 · 首次激活开始计时 · 触发词自动转语音";
-    desc.font = [UIFont systemFontOfSize:13.5];
-    desc.textColor = [UIColor colorWithWhite:0.62 alpha:1.0];
-    desc.textAlignment = NSTextAlignmentCenter;
-    desc.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:desc];
-
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(24, H * 0.13 + 140, W - 48, 258)];
-    card.backgroundColor = [UIColor colorWithRed:0.10 green:0.13 blue:0.20 alpha:1.0];
-    card.layer.cornerRadius = 16.0;
-    card.layer.borderWidth = 1.0;
-    card.layer.borderColor = [UIColor colorWithRed:0.17 green:0.22 blue:0.33 alpha:1.0].CGColor;
-    card.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.view addSubview:card];
-
-    UILabel *fl = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, 200, 16)];
-    fl.text = @"卡密";
-    fl.font = [UIFont systemFontOfSize:12];
-    fl.textColor = [UIColor colorWithWhite:0.58 alpha:1.0];
-    [card addSubview:fl];
-
-    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(16, 38, W - 48 - 32, 48)];
-    tf.backgroundColor = [UIColor colorWithRed:0.055 green:0.075 blue:0.115 alpha:1.0];
-    tf.layer.cornerRadius = 10.0;
-    tf.layer.borderWidth = 1.0;
-    tf.layer.borderColor = [UIColor colorWithRed:0.18 green:0.23 blue:0.35 alpha:1.0].CGColor;
-    tf.textColor = UIColor.whiteColor;
-    tf.tintColor = [UIColor colorWithRed:0.42 green:0.5 blue:1.0 alpha:1.0];
-    tf.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightMedium];
-    tf.placeholder = @"SJK-XXXX-XXXX-XXXX-XXXX";
-    tf.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
-    tf.autocorrectionType = UITextAutocorrectionTypeNo;
-    tf.clearButtonMode = UITextFieldViewModeWhileEditing;
-    tf.returnKeyType = UIReturnKeyDone;
-    tf.delegate = self;
-    tf.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    UIView *pad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 48)];
-    tf.leftView = pad;
-    tf.leftViewMode = UITextFieldViewModeAlways;
-    [card addSubview:tf];
-    self.cardField = tf;
-
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.frame = CGRectMake(16, 100, W - 48 - 32, 46);
-    btn.backgroundColor = [UIColor colorWithRed:0.32 green:0.39 blue:0.93 alpha:1.0];
-    [btn setTitle:@"激活并进入" forState:UIControlStateNormal];
-    [btn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    btn.layer.cornerRadius = 10.0;
-    btn.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [btn addTarget:self action:@selector(onActivate) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:btn];
-    self.activateBtn = btn;
-
-    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(16, 158, W - 48 - 32, 88)];
-    st.numberOfLines = 0;
-    st.font = [UIFont systemFontOfSize:12.5];
-    st.textColor = [UIColor colorWithRed:1.0 green:0.65 blue:0.45 alpha:1.0];
-    st.text = self.initialMessage.length ? self.initialMessage : @"尚未激活卡密，请输入卡密激活后使用陌陌语音。";
-    st.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [card addSubview:st];
-    self.statusLabel = st;
-
-    UILabel *foot = [[UILabel alloc] initWithFrame:CGRectMake(24, H - 92, W - 48, 60)];
-    foot.numberOfLines = 2;
-    foot.text = @"如遇问题请联系 QQ：909211005\n激活后若换机请联系管理员解绑设备";
-    foot.font = [UIFont systemFontOfSize:12];
-    foot.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
-    foot.textAlignment = NSTextAlignmentCenter;
-    foot.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    [self.view addSubview:foot];
-
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBgTap)];
-    tap.cancelsTouchesInView = NO;
-    [self.view addGestureRecognizer:tap];
-}
-
-- (void)onBgTap {
-    [self.cardField resignFirstResponder];
-}
-
-- (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [textField resignFirstResponder];
-    [self onActivate];
-    return YES;
-}
-
-- (void)updateMessage:(NSString *)msg {
-    if (msg.length) {
-        self.statusLabel.textColor = [UIColor colorWithRed:1.0 green:0.65 blue:0.45 alpha:1.0];
-        self.statusLabel.text = msg;
+static void *MVFindMoAudioHandle(void) {
+    // 1) 直接按常见路径找已加载的 dylib
+    const char *cands[] = {
+        "/Library/MobileSubstrate/DynamicLibraries/FLmomoapilite.dylib",
+        "/var/jb/Library/MobileSubstrate/DynamicLibraries/FLmomoapilite.dylib",
+        "/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries/FLmomoapilite.dylib",
+        "/Library/MobileSubstrate/DynamicLibraries/momoapilite.dylib",
+        "/var/jb/Library/MobileSubstrate/DynamicLibraries/momoapilite.dylib",
+    };
+    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
+        void *h = dlopen(cands[i], RTLD_LAZY | RTLD_NOLOAD);
+        if (h) return h;
     }
-}
-
-- (void)onActivate {
-    NSString *code = self.cardField.text ?: @"";
-    NSString *trimmed = [code stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (trimmed.length == 0) {
-        self.statusLabel.text = @"请输入卡密";
-        return;
-    }
-    [self.cardField resignFirstResponder];
-    self.statusLabel.textColor = [UIColor colorWithWhite:0.78 alpha:1.0];
-    self.statusLabel.text = @"正在激活，请稍候…";
-    self.activateBtn.enabled = NO;
-    __weak MVGateVC *weakSelf = self;
-    [[MVLicense shared] activateWithCard:trimmed completion:^(BOOL ok, NSString *message) {
-        weakSelf.activateBtn.enabled = YES;
-        if (ok) {
-            gGate = nil;
-            [weakSelf dismissViewControllerAnimated:YES completion:^{
-                [MVLicense presentNotice:@"激活成功" message:message ?: @"陌陌语音已授权，欢迎使用。"];
-            }];
-        } else {
-            weakSelf.statusLabel.textColor = [UIColor colorWithRed:1.0 green:0.65 blue:0.45 alpha:1.0];
-            weakSelf.statusLabel.text = message ?: @"激活失败，请检查卡密后重试";
+    // 2) 枚举已加载镜像
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (name && strstr(name, "momoapilite")) {
+            void *h = dlopen(name, RTLD_LAZY | RTLD_NOLOAD);
+            if (h) return h;
         }
-    }];
+    }
+    return NULL;
 }
 
-@end
-
-static UIViewController *MVGateTopVC(void) {
-    UIWindow *win = nil;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (scene.activationState != UISceneActivationStateForegroundActive) continue;
-        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-        for (UIWindow *w in ((UIWindowScene *)scene).windows) { if (w.isKeyWindow) { win = w; break; } }
-        if (win) break;
-    }
-    if (!win) win = UIApplication.sharedApplication.windows.firstObject;
-    UIViewController *vc = win.rootViewController;
-    while (vc.presentedViewController && ![vc.presentedViewController isKindOfClass:[MVGateVC class]]) {
-        vc = vc.presentedViewController;
-    }
-    return vc;
-}
-
-static void MVGateShow(NSString *msg) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (gGate) {
-            if (gGate.isViewLoaded && gGate.view.window) { [gGate updateMessage:msg]; return; }
-            if (gGate.isBeingPresented || gGate.presentingViewController) return;
-        }
-        gGate = nil;
-        UIViewController *top = MVGateTopVC();
-        if (!top) return;
-        if ([top isKindOfClass:[MVGateVC class]]) { gGate = (MVGateVC *)top; [gGate updateMessage:msg]; return; }
-        MVGateVC *vc = [MVGateVC new];
-        vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
-        vc.initialMessage = msg;
-        gGate = vc;
-        [top presentViewController:vc animated:YES completion:nil];
+static void MVGuardInitMoPrefix(void) {
+    if (gPrefixSlot) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        gSentinel = [NSString stringWithFormat:@"\u200bSJK\u2064%08x", (unsigned)arc4random()];
     });
+    void *handle = MVFindMoAudioHandle();
+    void *sym = NULL;
+    if (handle) sym = dlsym(handle, "_MATriggerPrefix");
+    if (!sym) sym = dlsym(RTLD_DEFAULT, "_MATriggerPrefix");
+    if (!sym) return;
+    Dl_info info;
+    if (!dladdr(sym, &info) || !info.dli_fbase) return;
+    gMoBase = (char *)info.dli_fbase;
+    gMoPrefixFn = (MAPrefixFn)sym;
+    NSString *cur = gMoPrefixFn ? gMoPrefixFn() : nil;
+    if ([cur isKindOfClass:[NSString class]] && cur.length) gRealPrefix = [cur copy];
+    // 不同打包方案（rootful / rootless / roothide）的 MoAudio 数据段偏移不同，运行时按值匹配
+    const ptrdiff_t cands[] = { 0xc3de8, 0xc1f78, 0xc1f98 };
+    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
+        @try {
+            id val = *(id *)(gMoBase + cands[i]);
+            if (val == cur || (val && [val isKindOfClass:[NSString class]] && cur && [val isEqualToString:cur])) {
+                gPrefixSlot = cands[i];
+                break;
+            }
+        } @catch (__unused NSException *e) { }
+    }
+    if (!gPrefixSlot) {
+        for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
+            @try {
+                id val = *(id *)(gMoBase + cands[i]);
+                if (val && [val isKindOfClass:[NSString class]]) { gPrefixSlot = cands[i]; break; }
+            } @catch (__unused NSException *e) { }
+        }
+    }
+    NSLog(@"[MomoLicense] MoAudio base=%p slot=0x%lx prefix=%@", gMoBase, (long)gPrefixSlot, gRealPrefix);
 }
 
-static void MVGateCheck(void) {
+// ---------------------------------------------------------------- 授权提示
+static void MVGuardPrompt(void) {
+    time_t now = time(NULL);
+    if (now - gLastPrompt < 2) return;
+    gLastPrompt = now;
     MVLicense *lic = [MVLicense shared];
-    if (![lic isActive]) {
-        NSString *msg = lic.cardCode.length > 0
-            ? [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n联系方式 QQ：909211005", lic.cardCode]
-            : @"尚未激活卡密，请输入卡密激活后使用陌陌语音。\n联系方式 QQ：909211005";
-        MVGateShow(msg);
-        return;
+    NSString *msg;
+    if ([lic isActive]) return;
+    if (lic.cardCode.length > 0) {
+        msg = [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n一卡一机 · 首次激活开始计时 · 触发词暂时按普通文字发送。\n联系方式 QQ：909211005", lic.cardCode];
+    } else {
+        msg = @"尚未激活卡密：触发词暂时按普通文字发送，悬浮球语音面板暂不可用。\n请输入卡密激活后使用陌陌语音。一卡一机 · 首次激活开始计时。\n联系方式 QQ：909211005";
     }
-    [lic refreshWithCompletion:^(BOOL active, NSString *message) {
-        if (!active) {
-            MVGateShow([NSString stringWithFormat:@"%@\n联系方式 QQ：909211005", message.length ? message : @"授权已失效，请重新激活"]);
-        } else if (gGate && gGate.presentingViewController) {
-            // 已在显示但校验有效（例如管理员重新启用）：放行
-            MVGateVC *gate = gGate;
-            gGate = nil;
-            [gate dismissViewControllerAnimated:YES completion:nil];
+    [lic presentActivationAlertWithMessage:msg prefill:lic.cardCode];
+}
+
+// ---------------------------------------------------------------- 状态同步（前缀哨兵 + 校验）
+static void MVGuardSyncState(BOOL allowVerify) {
+    MVGuardInitMoPrefix();
+    MVLicense *lic = [MVLicense shared];
+    BOOL active = [lic isActive];
+    if (gPrefixSlot && gMoBase) {
+        id *slot = (id *)(gMoBase + gPrefixSlot);
+        @try {
+            id cur = *slot;
+            if (!active) {
+                if ([cur isKindOfClass:[NSString class]] && ((NSString *)cur).length && cur != gSentinel) {
+                    if (gRealPrefix.length == 0) gRealPrefix = [cur copy];
+                }
+                if (gRealPrefix.length > 0 && cur != gSentinel) {
+                    // 用 ARC 的强引用语义替换 MoAudio 的触发前缀全局缓存
+                    objc_storeStrong(slot, (id)gSentinel);
+                    NSLog(@"[MomoLicense] trigger prefix -> sentinel (inactive)");
+                }
+            } else {
+                if (cur != gSentinel && [cur isKindOfClass:[NSString class]] && ((NSString *)cur).length) {
+                    gRealPrefix = [cur copy];
+                } else if (gRealPrefix.length > 0 && cur != gRealPrefix) {
+                    objc_storeStrong(slot, (id)gRealPrefix);
+                    NSLog(@"[MomoLicense] trigger prefix restored (%@)", gRealPrefix);
+                }
+            }
+        } @catch (__unused NSException *e) { }
+    }
+    gLastActive = active;
+    if (allowVerify && active) {
+        time_t now = time(NULL);
+        if (now - gLastVerify > 120) {
+            gLastVerify = now;
+            [lic refreshWithCompletion:^(BOOL ok, NSString *message) {
+                if (!ok) {
+                    NSLog(@"[MomoLicense] verify failed: %@", message);
+                    dispatch_async(dispatch_get_main_queue(), ^{ MVGuardSyncState(NO); });
+                }
+            }];
         }
-    }];
+    }
+}
+
+// ---------------------------------------------------------------- Momo 发送方法守卫（与 MoAudio 钩子顺序无关）
+static NSMutableDictionary *gOrigByMethod = nil; // NSValue(Method) -> NSValue(IMP)
+static NSMutableSet *gHookedMethods = nil;
+
+static IMP MVOrigFor(id self, SEL _cmd) {
+    Method m = class_getInstanceMethod(object_getClass(self), _cmd);
+    if (!m) return NULL;
+    NSValue *v = gOrigByMethod[[NSValue valueWithPointer:m]];
+    return v ? (IMP)[v pointerValue] : NULL;
+}
+
+static id MVGuard_HandleSend(id self, SEL _cmd, id arg) {
+    MVGuardSyncState(NO);
+    MVLicense *lic = [MVLicense shared];
+    BOOL active = [lic isActive];
+    if (!active && [arg isKindOfClass:[NSString class]]) {
+        NSString *text = (NSString *)arg;
+        NSString *prefix = gRealPrefix;
+        if (prefix.length > 0 && [text hasPrefix:prefix]) {
+            NSLog(@"[MomoLicense] trigger blocked, prompt activation");
+            MVGuardPrompt();
+        }
+    }
+    IMP orig = MVOrigFor(self, _cmd);
+    if (!orig) return nil;
+    return ((id (*)(id, SEL, id))orig)(self, _cmd, arg);
+}
+
+static id MVGuard_sendContent(id self, SEL _cmd, id arg) { return MVGuard_HandleSend(self, _cmd, arg); }
+static id MVGuard_sendText(id self, SEL _cmd, id arg) { return MVGuard_HandleSend(self, _cmd, arg); }
+
+// ---------------------------------------------------------------- MoAudio 面板入口守卫
+typedef void (*MVVoidIMP)(id, SEL);
+typedef id (*MVId1IMP)(id, SEL, id);
+
+static void MVGuard_NoArgGate(id self, SEL _cmd) {
+    MVGuardSyncState(NO);
+    if (![[MVLicense shared] isActive]) { MVGuardPrompt(); return; }
+    Method m = class_getInstanceMethod(object_getClass(self), _cmd);
+    NSValue *v = m ? gOrigByMethod[[NSValue valueWithPointer:m]] : nil;
+    if (v) ((MVVoidIMP)[v pointerValue])(self, _cmd);
+}
+
+static id MVGuard_OneArgGate(id self, SEL _cmd, id arg) {
+    MVGuardSyncState(NO);
+    if (![[MVLicense shared] isActive]) { MVGuardPrompt(); return nil; }
+    Method m = class_getInstanceMethod(object_getClass(self), _cmd);
+    NSValue *v = m ? gOrigByMethod[[NSValue valueWithPointer:m]] : nil;
+    return v ? ((MVId1IMP)[v pointerValue])(self, _cmd, arg) : nil;
+}
+
+static void MVInstallMethod(Class cls, const char *selName, IMP repl) {
+    if (!cls) return;
+    SEL sel = sel_registerName(selName);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    NSValue *key = [NSValue valueWithPointer:m];
+    if (gHookedMethods[key]) return;
+    IMP old = method_setImplementation(m, repl);
+    gHookedMethods[key] = @YES;
+    gOrigByMethod[key] = [NSValue valueWithPointer:(void *)old];
+    NSLog(@"[MomoLicense] gated %s.%s", class_getName(cls), selName);
+}
+
+static void MVGuardInstallHooks(BOOL includeScan) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        gOrigByMethod = [NSMutableDictionary dictionary];
+        gHookedMethods = [NSMutableSet set];
+    });
+    // 1) MoAudio 自己的 UI 入口（悬浮球 / 语音面板）
+    Class boot = objc_getClass("MAMomoAPIBootstrap");
+    if (boot) {
+        MVInstallMethod(boot, "onButtonTap", (IMP)MVGuard_NoArgGate);
+        MVInstallMethod(boot, "presentSingleAudioFlowFrom:", (IMP)MVGuard_OneArgGate);
+        MVInstallMethod(boot, "presentListGroupAudioFlowFrom:", (IMP)MVGuard_OneArgGate);
+        MVInstallMethod(boot, "presentSingleImagePathFlowFrom:", (IMP)MVGuard_OneArgGate);
+        MVInstallMethod(boot, "presentListGroupImagePathFlowFrom:", (IMP)MVGuard_OneArgGate);
+        MVInstallMethod(boot, "presentRelayVideoFlowFrom:", (IMP)MVGuard_OneArgGate);
+        MVInstallMethod(boot, "presentGroupTextFlowFrom:", (IMP)MVGuard_OneArgGate);
+    }
+    Class launcher = objc_getClass("MALauncher");
+    if (launcher) {
+        MVInstallMethod(launcher, "toggle", (IMP)MVGuard_NoArgGate);
+        MVInstallMethod(launcher, "select:", (IMP)MVGuard_OneArgGate);
+    }
+    // 2) Momo 的发送方法：与 MoAudio 的发送钩子同台，顺序无关（哨兵前缀保证 MoAudio 不会误触发）
+    if (includeScan) {
+        int count = objc_getClassList(NULL, 0);
+        if (count > 0) {
+            Class *classes = (Class *)malloc(sizeof(Class) * count);
+            count = objc_getClassList(classes, count);
+            SEL selContent = sel_registerName("chatInputBarSendContent:");
+            SEL selText = sel_registerName("sendTextChatText:");
+            for (int i = 0; i < count; i++) {
+                Class cls = classes[i];
+                Method m1 = class_getInstanceMethod(cls, selContent);
+                if (m1) {
+                    NSValue *key = [NSValue valueWithPointer:m1];
+                    if (!gHookedMethods[key]) {
+                        IMP old = method_setImplementation(m1, (IMP)MVGuard_sendContent);
+                        if (old != (IMP)MVGuard_sendContent) {
+                            gHookedMethods[key] = @YES;
+                            gOrigByMethod[key] = [NSValue valueWithPointer:(void *)old];
+                        }
+                    }
+                }
+                Method m2 = class_getInstanceMethod(cls, selText);
+                if (m2) {
+                    NSValue *key = [NSValue valueWithPointer:m2];
+                    if (!gHookedMethods[key]) {
+                        IMP old = method_setImplementation(m2, (IMP)MVGuard_sendText);
+                        if (old != (IMP)MVGuard_sendText) {
+                            gHookedMethods[key] = @YES;
+                            gOrigByMethod[key] = [NSValue valueWithPointer:(void *)old];
+                        }
+                    }
+                }
+            }
+            free(classes);
+        }
+    }
+}
+
+static void MVGuardTimerTick(void) {
+    BOOL active = [[MVLicense shared] isActive];
+    MVGuardSyncState(active);
+    MVGuardInstallHooks(gScanTicks < 40);
+    gScanTicks++;
 }
 
 %ctor {
-    NSLog(@"[MomoLicense] loaded in %@", NSBundle.mainBundle.bundleIdentifier);
+    NSLog(@"[MomoLicense] loaded in %@ (0.2.0 light gate)", NSBundle.mainBundle.bundleIdentifier);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        MVGuardSyncState(YES);
+        MVGuardInstallHooks(YES);
+        gScanTicks = 1;
+        [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+            MVGuardTimerTick();
+        }];
+    });
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (!gGate || !gGate.view.window) MVGateCheck();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            MVGuardSyncState(YES);
+            MVGuardInstallHooks(YES);
         });
     }];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        MVGateCheck();
-    });
 }
