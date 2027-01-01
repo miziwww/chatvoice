@@ -466,8 +466,16 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
 @implementation MVOverlay
 + (instancetype)shared { static MVOverlay *o; static dispatch_once_t once; dispatch_once(&once, ^{ o = [MVOverlay new]; }); return o; }
 - (void)attachIfNeeded {
-    if (self.button.window) return;
     UIWindow *win = MVKeyWindow(); if (!win) return;
+    if (self.button && self.button.window == win) return;
+    if (self.button) {
+        NSLog(@"[SoulVoice] overlay reattach %@ -> %@", self.button.window, win);
+        [self.button removeFromSuperview];
+        self.button = nil;
+        for (UIView *qb in self.quickButtons) [qb removeFromSuperview];
+        self.quickButtons = nil;
+        self.expanded = NO;
+    }
     CGFloat w = win.bounds.size.width, h = win.bounds.size.height;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
     btn.frame = CGRectMake(w - 28.0, h * 0.251, 56.0, 56.0);
