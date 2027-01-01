@@ -780,12 +780,12 @@ static void MVSendTriggeredVoice(id vc, NSString *body, void (^fallback)(void)) 
             if (fallback) dispatch_async(dispatch_get_main_queue(), fallback);
             return;
         }
-        long long dur = (long long)(MVTrigDurationMs(url.path) + 0.5);
-        if (dur < 300) dur = 300;
+        long long dur = (long long)llround(MVTrigDurationMs(url.path) / 1000.0);
+        if (dur < 1) dur = 1;
         dispatch_async(dispatch_get_main_queue(), ^{
             SEL sendSel = NSSelectorFromString(@"sendAudioMessageByLocalUrl:duration:audioText:");
             if ([vc respondsToSelector:sendSel]) {
-                NSLog(@"[SoulVoice] trigger voice send path=%@ dur=%lldms audioText=%@", url.path, dur, body);
+                NSLog(@"[SoulVoice] trigger voice send path=%@ dur=%llds audioText=%@", url.path, dur, body);
                 ((void (*)(id, SEL, id, long long, id))objc_msgSend)(vc, sendSel, url.path, dur, body);
             } else {
                 NSLog(@"[SoulVoice] sendAudioMessageByLocalUrl not available on %@", NSStringFromClass([vc class]));
