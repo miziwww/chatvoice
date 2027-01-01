@@ -1,5 +1,69 @@
 #import "MVSpeech.h"
-#import <AVFoundation/AVFoundation.h>
+
+static NSString *const kMVCloudDefaultVid = @"BIN1_V1baaYmk9riuONNHjRppNyBq7pzJVxvz";
+static NSString *const kMVCloudDefaultName = @"白月光2";
+static NSString *const kMVCloudBase = @"https://moaiios.vip";
+static NSString *const kMVCloudVidKey = @"com.moyao.cloud.voice.vid";
+static NSString *const kMVCloudNameKey = @"com.moyao.cloud.voice.name";
+static NSString *const kMVCloudDescKey = @"com.moyao.cloud.voice.desc";
+static NSString *const kMVCloudGroupKey = @"com.moyao.cloud.voice.group";
+static AVAudioPlayer *gMVPlayer = nil;
+
+static float MVReadSpeed(void) {
+    id sp = [NSUserDefaults.standardUserDefaults objectForKey:@"com.moyao.voice.speed"];
+    float v = ([sp respondsToSelector:@selector(floatValue)]) ? [sp floatValue] : 1.0f;
+    if (v < 0.5f) v = 0.5f;
+    if (v > 2.0f) v = 2.0f;
+    return v;
+}
+
+static NSString *MVVoiceCachePath(void) {
+    static NSString *p; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        p = [dir stringByAppendingPathComponent:@"movoice-voices.json"];
+    });
+    return p;
+}
+
+static NSMutableURLRequest *MVMakeCloudRequest(NSString *url, NSString *method, NSData *body) {
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30.0];
+    req.HTTPMethod = method;
+    [req setValue:@"MoAudio/1.0.15" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"1.0.15" forHTTPHeaderField:@"X-Plugin-Version"];
+    [req setValue:@"iphoneos-arm64" forHTTPHeaderField:@"X-Plugin-Arch"];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    if (body) { [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"]; req.HTTPBody = body; }
+    return req;
+}
+
+static NSData *MVHTTPRequest(NSURLRequest *req, NSError **error) {
+    __block NSData *res = nil; __block NSError *err = nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *e) {
+        res = data; err = e; dispatch_semaphore_signal(sem);
+    }];
+    [task resume];
+    long timedOut = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(35.0 * NSEC_PER_SEC)));
+    if (timedOut != 0) {
+        [task cancel];
+        err = [NSError errorWithDomain:@"MoVoiceCloud" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"云端语音请求超时"}];
+        res = nil;
+    }
+    if (error) *error = err;
+    return res;
+}
+
+static NSError *MVCloudError(NSString *msg) {
+    return [NSError errorWithDomain:@"MoVoiceCloud" code:-2 userInfo:@{NSLocalizedDescriptionKey: (msg.length ? msg : @"云端语音失败")}];
+}
+
+@interface MVSpeech ()
+- (void)prepareLocalM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL * _Nullable m4aURL, NSError * _Nullable error))completion;
+- (void)speakLocalText:(NSString *)text rate:(float)rate;
+- (NSURL *)cloudAudioFileForText:(NSString *)text error:(NSError **)error;
+- (BOOL)exportM4AFromURL:(NSURL *)src toURL:(NSURL *)dst error:(NSError **)error;
+@end
 
 @implementation MVSpeech
 + (instancetype)shared {
@@ -17,6 +81,30 @@
     for (AVSpeechSynthesisVoice *v in [self chineseVoices]) if ([v.identifier isEqualToString:ident]) return v;
     return [AVSpeechSynthesisVoice voiceWithLanguage:@"zh-CN"];
 }
+- (NSString *)currentCloudVoiceID {
+    NSString *v = [NSUserDefaults.standardUserDefaults stringForKey:kMVCloudVidKey];
+    return v.length ? v : kMVCloudDefaultVid;
+}
+- (NSString *)currentVoiceName {
+    NSString *n = [NSUserDefaults.standardUserDefaults stringForKey:kMVCloudNameKey];
+    if (n.length) return n;
+    NSString *local = [self currentVoice].name;
+    return local.length ? local : kMVCloudDefaultName;
+}
+- (void)selectCloudVoiceWithID:(NSString *)vid name:(NSString *)name desc:(NSString *)desc group:(NSString *)group {
+    if (![vid isKindOfClass:[NSString class]] || vid.length == 0) return;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:vid forKey:kMVCloudVidKey];
+    [d setObject:(name ?: @"") forKey:kMVCloudNameKey];
+    [d setObject:(desc ?: @"") forKey:kMVCloudDescKey];
+    [d setObject:(group ?: @"") forKey:kMVCloudGroupKey];
+    [d synchronize];
+}
+- (void)selectVoiceIdentifier:(NSString *)identifier {
+    if (![identifier isKindOfClass:[NSString class]] || identifier.length == 0) return;
+    [NSUserDefaults.standardUserDefaults setObject:identifier forKey:@"com.moyao.voice.id"];
+    [NSUserDefaults.standardUserDefaults synchronize];
+}
 - (NSString *)cycleVoice {
     NSArray *vs = [self chineseVoices]; if (!vs.count) return @"无可用中文音色";
     AVSpeechSynthesisVoice *cur = [self currentVoice]; NSUInteger i = 0;
@@ -25,27 +113,148 @@
         if ([vk.identifier isEqualToString:cur.identifier]) { i = k; break; }
     }
     AVSpeechSynthesisVoice *nxt = vs[(i + 1) % vs.count];
-    [NSUserDefaults.standardUserDefaults setObject:nxt.identifier forKey:@"com.moyao.voice.id"];
-    [NSUserDefaults.standardUserDefaults synchronize];
+    [self selectVoiceIdentifier:nxt.identifier];
     return [NSString stringWithFormat:@"%@ (%@)", nxt.name, nxt.language];
 }
-- (void)selectVoiceIdentifier:(NSString *)identifier {
-    if (![identifier isKindOfClass:[NSString class]] || identifier.length == 0) return;
-    [NSUserDefaults.standardUserDefaults setObject:identifier forKey:@"com.moyao.voice.id"];
-    [NSUserDefaults.standardUserDefaults synchronize];
+
+#pragma mark - 云端音色列表 / 试听
+- (void)fetchVoiceGroupsWithCompletion:(void (^)(NSArray *, NSError *))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *err = nil;
+        NSData *data = MVHTTPRequest(MVMakeCloudRequest([kMVCloudBase stringByAppendingString:@"/api/plugin/voices"], @"GET", nil), &err);
+        NSArray *groups = nil;
+        if (data.length) {
+            id j = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+            if ([j isKindOfClass:[NSDictionary class]]) {
+                id gs = ((NSDictionary *)j)[@"groups"];
+                if ([gs isKindOfClass:[NSArray class]]) groups = gs;
+            }
+            if (groups.count) [data writeToFile:MVVoiceCachePath() atomically:YES];
+        }
+        if (!groups.count) {
+            NSData *cached = [NSData dataWithContentsOfFile:MVVoiceCachePath()];
+            if (cached.length) {
+                id j = [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil];
+                if ([j isKindOfClass:[NSDictionary class]]) {
+                    id gs = ((NSDictionary *)j)[@"groups"];
+                    if ([gs isKindOfClass:[NSArray class]]) { groups = gs; err = nil; }
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(groups, groups.count ? nil : (err ?: MVCloudError(@"无法加载音色列表"))); });
+    });
 }
-- (NSString *)currentVoiceName {
-    AVSpeechSynthesisVoice *v = [self currentVoice];
-    return v.name.length ? v.name : @"默认音色";
+
+- (void)previewCloudVoiceWithID:(NSString *)vid {
+    if (vid.length == 0) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *err = nil;
+        NSData *bd = [NSJSONSerialization dataWithJSONObject:@{@"voice_id": vid} options:0 error:&err];
+        NSData *data = MVHTTPRequest(MVMakeCloudRequest([kMVCloudBase stringByAppendingString:@"/api/plugin/preview"], @"POST", bd), &err);
+        if (data.length == 0) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+            NSError *pe = nil;
+            AVAudioPlayer *p = [[AVAudioPlayer alloc] initWithData:data error:&pe];
+            if (!p) return;
+            [gMVPlayer stop];
+            gMVPlayer = p;
+            [gMVPlayer prepareToPlay];
+            [gMVPlayer play];
+        });
+    });
 }
+
+#pragma mark - 云端 TTS 任务
+- (NSURL *)cloudAudioFileForText:(NSString *)text error:(NSError **)outErr {
+    NSError *err = nil;
+    float speed = MVReadSpeed();
+    NSDictionary *body = @{@"voice_id": [self currentCloudVoiceID], @"text": text ?: @"", @"speed": @(speed), @"format": @"opus", @"mode": @"send", @"request_id": NSUUID.UUID.UUIDString};
+    NSData *bd = [NSJSONSerialization dataWithJSONObject:body options:0 error:&err];
+    NSData *data = MVHTTPRequest(MVMakeCloudRequest([kMVCloudBase stringByAppendingString:@"/api/plugin/tts"], @"POST", bd), &err);
+    if (data.length == 0) { if (outErr) *outErr = err ?: MVCloudError(@"无法连接语音服务"); return nil; }
+    id j = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    if (![j isKindOfClass:[NSDictionary class]]) { if (outErr) *outErr = MVCloudError(@"语音服务返回异常"); return nil; }
+    NSDictionary *root = (NSDictionary *)j;
+    if (![root[@"ok"] boolValue]) { if (outErr) *outErr = MVCloudError(root[@"message"] ?: root[@"msg"] ?: @"云端合成失败"); return nil; }
+    NSDictionary *jd = root[@"data"];
+    NSString *jobID = ([jd isKindOfClass:[NSDictionary class]]) ? jd[@"job_id"] : nil;
+    if (![jobID isKindOfClass:[NSString class]] || jobID.length == 0) { if (outErr) *outErr = MVCloudError(@"语音任务缺少 job_id"); return nil; }
+    NSString *audioURLString = nil;
+    for (int i = 0; i < 45; i++) {
+        NSData *pd = MVHTTPRequest(MVMakeCloudRequest([NSString stringWithFormat:@"%@/api/plugin/tts/jobs/%@", kMVCloudBase, jobID], @"GET", nil), &err);
+        if (pd.length == 0) { if (outErr) *outErr = err ?: MVCloudError(@"查询语音任务失败"); return nil; }
+        id pj = [NSJSONSerialization JSONObjectWithData:pd options:0 error:&err];
+        if (![pj isKindOfClass:[NSDictionary class]]) { if (outErr) *outErr = MVCloudError(@"语音任务响应异常"); return nil; }
+        NSDictionary *pr = (NSDictionary *)pj;
+        if (![pr[@"ok"] boolValue]) { if (outErr) *outErr = MVCloudError(pr[@"message"] ?: pr[@"msg"] ?: @"云端合成失败"); return nil; }
+        NSDictionary *d = ([pr[@"data"] isKindOfClass:[NSDictionary class]]) ? pr[@"data"] : @{};
+        NSString *status = [d[@"status"] isKindOfClass:[NSString class]] ? d[@"status"] : @"";
+        if ([status isEqualToString:@"succeeded"]) {
+            NSDictionary *pa = [d[@"preview_audio"] isKindOfClass:[NSDictionary class]] ? d[@"preview_audio"] : nil;
+            NSDictionary *au = [d[@"audio"] isKindOfClass:[NSDictionary class]] ? d[@"audio"] : nil;
+            audioURLString = ([pa[@"url"] isKindOfClass:[NSString class]]) ? pa[@"url"] : ([au[@"url"] isKindOfClass:[NSString class]] ? au[@"url"] : nil);
+            break;
+        }
+        if ([status isEqualToString:@"failed"] || [status isEqualToString:@"error"]) { if (outErr) *outErr = MVCloudError(d[@"error"] ?: @"云端合成失败"); return nil; }
+        [NSThread sleepForTimeInterval:0.75];
+    }
+    if (audioURLString.length == 0) { if (outErr) *outErr = MVCloudError(@"语音合成超时"); return nil; }
+    NSString *full = [audioURLString hasPrefix:@"/"] ? [kMVCloudBase stringByAppendingString:audioURLString] : audioURLString;
+    NSData *audio = MVHTTPRequest(MVMakeCloudRequest(full, @"GET", nil), &err);
+    if (audio.length == 0) { if (outErr) *outErr = err ?: MVCloudError(@"下载语音失败"); return nil; }
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-cloud-%@.mp3", NSUUID.UUID.UUIDString]];
+    if (![audio writeToFile:path atomically:YES]) { if (outErr) *outErr = MVCloudError(@"写入语音缓存失败"); return nil; }
+    return [NSURL fileURLWithPath:path];
+}
+
+- (BOOL)exportM4AFromURL:(NSURL *)src toURL:(NSURL *)dst error:(NSError **)error {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:src options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+    AVAssetExportSession *ex = [[AVAssetExportSession alloc] initWithAsset:asset presetName:AVAssetExportPresetAppleM4A];
+    if (!ex) { if (error) *error = MVCloudError(@"无法创建音频导出器"); return NO; }
+    ex.outputURL = dst; ex.outputFileType = AVFileTypeAppleM4A; ex.shouldOptimizeForNetworkUse = NO;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [ex exportAsynchronouslyWithCompletionHandler:^{ dispatch_semaphore_signal(sem); }];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30.0 * NSEC_PER_SEC)));
+    if (ex.status != AVAssetExportSessionStatusCompleted) { if (error) *error = ex.error ?: MVCloudError(@"m4a 导出失败"); return NO; }
+    return [[NSFileManager defaultManager] fileExistsAtPath:dst.path];
+}
+
+- (void)prepareCloudM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *err = nil;
+        NSURL *mp3 = [self cloudAudioFileForText:text error:&err];
+        if (!mp3) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); }); return; }
+        NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-cloud-%@.m4a", NSUUID.UUID.UUIDString]]];
+        NSError *e = nil;
+        BOOL ok = [self exportM4AFromURL:mp3 toURL:m4a error:&e];
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? m4a : nil, e); });
+    });
+}
+
+- (void)speakCloudText:(NSString *)text completion:(void (^)(BOOL ok, NSError *err))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *err = nil;
+        NSURL *file = [self cloudAudioFileForText:text error:&err];
+        if (!file) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, err); }); return; }
+        NSData *data = [NSData dataWithContentsOfURL:file options:0 error:&err];
+        if (data.length == 0) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, err); }); return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+            NSError *pe = nil;
+            AVAudioPlayer *p = [[AVAudioPlayer alloc] initWithData:data error:&pe];
+            if (!p) { if (completion) completion(NO, pe); return; }
+            [gMVPlayer stop]; gMVPlayer = p; [gMVPlayer prepareToPlay]; [gMVPlayer play];
+            if (completion) completion(YES, nil);
+        });
+    });
+}
+
+#pragma mark - 本地系统音色（离线兜底）
 - (AVSpeechUtterance *)utteranceForText:(NSString *)text rate:(float)rate {
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
     u.voice = [self currentVoice];
-    float mult = 1.0f;
-    id sp = [NSUserDefaults.standardUserDefaults objectForKey:@"com.moyao.voice.speed"];
-    if ([sp respondsToSelector:@selector(floatValue)]) mult = [sp floatValue];
-    if (mult < 0.5f) mult = 0.5f;
-    if (mult > 2.0f) mult = 2.0f;
+    float mult = MVReadSpeed();
     float base = AVSpeechUtteranceDefaultSpeechRate;
     float r = base * mult;
     if (r < 0.05f) r = 0.05f;
@@ -54,7 +263,7 @@
     u.pitchMultiplier = 1.0f; u.volume = 1.0f;
     return u;
 }
-- (void)speakText:(NSString *)text rate:(float)rate {
+- (void)speakLocalText:(NSString *)text rate:(float)rate {
     NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) return;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -64,6 +273,14 @@
         [synth speakUtterance:[self utteranceForText:clean rate:rate]];
     });
 }
+- (void)speakText:(NSString *)text rate:(float)rate {
+    NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (clean.length == 0) return;
+    [self speakCloudText:clean completion:^(BOOL ok, NSError *err) {
+        if (!ok) [self speakLocalText:clean rate:rate];
+    }];
+}
+
 - (void)prepareText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
     NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) { if (completion) completion(nil, [NSError errorWithDomain:@"MoVoice" code:1 userInfo:@{NSLocalizedDescriptionKey: @"没有可合成的文字"}]); return; }
@@ -100,15 +317,7 @@
     if (!recordingURL || !cafURL) return NO;
     unsigned int formatID = [settings[AVFormatIDKey] unsignedIntValue];
     if (formatID == kAudioFormatMPEG4AAC) {
-        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:cafURL options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
-        AVAssetExportSession *ex = [[AVAssetExportSession alloc] initWithAsset:asset presetName:AVAssetExportPresetAppleM4A];
-        if (!ex) { if (error) *error = [NSError errorWithDomain:@"MoVoice" code:10 userInfo:@{NSLocalizedDescriptionKey: @"无法创建音频导出器"}]; return NO; }
-        ex.outputURL = recordingURL; ex.outputFileType = AVFileTypeAppleM4A; ex.shouldOptimizeForNetworkUse = NO;
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        [ex exportAsynchronouslyWithCompletionHandler:^{ dispatch_semaphore_signal(sem); }];
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
-        if (ex.status != AVAssetExportSessionStatusCompleted) { if (error) *error = ex.error ?: [NSError errorWithDomain:@"MoVoice" code:11 userInfo:@{NSLocalizedDescriptionKey: @"m4a 导出失败"}]; return NO; }
-        return YES;
+        return [self exportM4AFromURL:cafURL toURL:recordingURL error:error];
     }
     NSError *e = nil;
     AVAudioFile *src = [[AVAudioFile alloc] initForReading:cafURL error:&e];
@@ -122,15 +331,23 @@
     if (e) { if (error) *error = e; return NO; }
     return YES;
 }
-- (void)prepareM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
+- (void)prepareLocalM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
     [self prepareText:text rate:rate completion:^(NSURL *cafURL, NSError *error) {
         if (!cafURL) { if (completion) completion(nil, error); return; }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"movoice-%@.m4a", NSUUID.UUID.UUIDString]]];
             NSError *err = nil;
-            BOOL ok = [self replaceRecordingAtURL:m4a settings:@{AVFormatIDKey: @(kAudioFormatMPEG4AAC)} fromCaf:cafURL error:&err];
+            BOOL ok = [self exportM4AFromURL:cafURL toURL:m4a error:&err];
             dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok ? m4a : nil, err); });
         });
+    }];
+}
+- (void)prepareM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
+    NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (clean.length == 0) { if (completion) completion(nil, MVCloudError(@"没有可合成的文字")); return; }
+    [self prepareCloudM4AForText:clean rate:rate completion:^(NSURL *url, NSError *err) {
+        if (url) { if (completion) completion(url, nil); return; }
+        [self prepareLocalM4AForText:clean rate:rate completion:completion];
     }];
 }
 @end
