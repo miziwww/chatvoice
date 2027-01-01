@@ -21,6 +21,16 @@ static char *gMoBase = NULL;
 static ptrdiff_t gPrefixSlot = 0;
 static NSString *gRealPrefix = nil;
 static NSString *gSentinel = nil;
+extern void objc_storeStrong(id __strong *location, id obj);
+
+static inline id MVSlotGet(char *base, ptrdiff_t off) {
+    void *addr = (void *)(base + off);
+    return (__bridge id)(*(void **)addr);
+}
+
+static inline void MVSlotSet(char *base, ptrdiff_t off, id obj) {
+    objc_storeStrong((__strong id *)(void *)(base + off), obj);
+}
 static BOOL gLastActive = NO;
 static time_t gLastPrompt = 0;
 static time_t gLastVerify = 0;
@@ -71,7 +81,7 @@ static void MVGuardInitMoPrefix(void) {
     const ptrdiff_t cands[] = { 0xc3de8, 0xc1f78, 0xc1f98 };
     for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
         @try {
-            id val = *(id *)(gMoBase + cands[i]);
+            id val = MVSlotGet(gMoBase, cands[i]);
             if (val == cur || (val && [val isKindOfClass:[NSString class]] && cur && [val isEqualToString:cur])) {
                 gPrefixSlot = cands[i];
                 break;
@@ -81,7 +91,7 @@ static void MVGuardInitMoPrefix(void) {
     if (!gPrefixSlot) {
         for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
             @try {
-                id val = *(id *)(gMoBase + cands[i]);
+                id val = MVSlotGet(gMoBase, cands[i]);
                 if (val && [val isKindOfClass:[NSString class]]) { gPrefixSlot = cands[i]; break; }
             } @catch (__unused NSException *e) { }
         }
@@ -111,23 +121,22 @@ static void MVGuardSyncState(BOOL allowVerify) {
     MVLicense *lic = [MVLicense shared];
     BOOL active = [lic isActive];
     if (gPrefixSlot && gMoBase) {
-        id *slot = (id *)(gMoBase + gPrefixSlot);
         @try {
-            id cur = *slot;
+            id cur = MVSlotGet(gMoBase, gPrefixSlot);
             if (!active) {
                 if ([cur isKindOfClass:[NSString class]] && ((NSString *)cur).length && cur != gSentinel) {
                     if (gRealPrefix.length == 0) gRealPrefix = [cur copy];
                 }
                 if (gRealPrefix.length > 0 && cur != gSentinel) {
                     // 用 ARC 的强引用语义替换 MoAudio 的触发前缀全局缓存
-                    objc_storeStrong(slot, (id)gSentinel);
+                    MVSlotSet(gMoBase, gPrefixSlot, gSentinel);
                     NSLog(@"[MomoLicense] trigger prefix -> sentinel (inactive)");
                 }
             } else {
                 if (cur != gSentinel && [cur isKindOfClass:[NSString class]] && ((NSString *)cur).length) {
                     gRealPrefix = [cur copy];
                 } else if (gRealPrefix.length > 0 && cur != gRealPrefix) {
-                    objc_storeStrong(slot, (id)gRealPrefix);
+                    MVSlotSet(gMoBase, gPrefixSlot, gRealPrefix);
                     NSLog(@"[MomoLicense] trigger prefix restored (%@)", gRealPrefix);
                 }
             }
@@ -150,7 +159,7 @@ static void MVGuardSyncState(BOOL allowVerify) {
 
 // ---------------------------------------------------------------- Momo 发送方法守卫（与 MoAudio 钩子顺序无关）
 static NSMutableDictionary *gOrigByMethod = nil; // NSValue(Method) -> NSValue(IMP)
-static NSMutableSet *gHookedMethods = nil;
+static NSMutableDictionary *gHookedMethods = nil; // NSValue(Method) -> @YES
 
 static IMP MVOrigFor(id self, SEL _cmd) {
     Method m = class_getInstanceMethod(object_getClass(self), _cmd);
@@ -216,7 +225,7 @@ static void MVGuardInstallHooks(BOOL includeScan) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         gOrigByMethod = [NSMutableDictionary dictionary];
-        gHookedMethods = [NSMutableSet set];
+        gHookedMethods = [NSMutableDictionary dictionary];
     });
     // 1) MoAudio 自己的 UI 入口（悬浮球 / 语音面板）
     Class boot = objc_getClass("MAMomoAPIBootstrap");
