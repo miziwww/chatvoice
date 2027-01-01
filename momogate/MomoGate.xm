@@ -21,7 +21,13 @@ static char *gMoBase = NULL;
 static ptrdiff_t gPrefixSlot = 0;
 static NSString *gRealPrefix = nil;
 static NSString *gSentinel = nil;
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern void objc_storeStrong(id __strong *location, id obj);
+#ifdef __cplusplus
+}
+#endif
 
 static inline id MVSlotGet(char *base, ptrdiff_t off) {
     void *addr = (void *)(base + off);
