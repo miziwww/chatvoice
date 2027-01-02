@@ -4,6 +4,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MVSpeech : NSObject
 + (instancetype)shared;
 - (void)speakText:(NSString *)text rate:(float)rate;
+- (void)speakLocalText:(NSString *)text rate:(float)rate;
 - (NSArray<AVSpeechSynthesisVoice *> *)chineseVoices;
 - (AVSpeechSynthesisVoice *)currentVoice;
 - (NSString *)cycleVoice;

@@ -9,6 +9,7 @@ static NSString *const kMVCloudNameKey = @"com.moyao.cloud.voice.name";
 static NSString *const kMVCloudDescKey = @"com.moyao.cloud.voice.desc";
 static NSString *const kMVCloudGroupKey = @"com.moyao.cloud.voice.group";
 static AVAudioPlayer *gMVPlayer = nil;
+static NSTimeInterval gMVCloudDownUntil = 0; // 云端语音服务失败后 5 分钟内直接走系统本地 TTS
 
 static float MVReadSpeed(void) {
     id sp = [NSUserDefaults.standardUserDefaults objectForKey:@"com.moyao.voice.speed"];
@@ -225,7 +226,7 @@ static NSError *MVCloudError(NSString *msg) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *err = nil;
         NSURL *mp3 = [self cloudAudioFileForText:text error:&err];
-        if (!mp3) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); }); return; }
+        if (!mp3) { gMVCloudDownUntil = [[NSDate date] timeIntervalSince1970] + 300.0; dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); }); return; }
         NSURL *m4a = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp_%@.m4a", NSUUID.UUID.UUIDString]]];
         NSError *e = nil;
         BOOL ok = [self exportM4AFromURL:mp3 toURL:m4a error:&e];
@@ -238,7 +239,7 @@ static NSError *MVCloudError(NSString *msg) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *err = nil;
         NSURL *file = [self cloudAudioFileForText:text error:&err];
-        if (!file) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, err); }); return; }
+        if (!file) { gMVCloudDownUntil = [[NSDate date] timeIntervalSince1970] + 300.0; dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, err); }); return; }
         NSData *data = [NSData dataWithContentsOfURL:file options:0 error:&err];
         if (data.length == 0) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, err); }); return; }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -278,6 +279,7 @@ static NSError *MVCloudError(NSString *msg) {
 - (void)speakText:(NSString *)text rate:(float)rate {
     NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) return;
+    if ([[NSDate date] timeIntervalSince1970] < gMVCloudDownUntil) { [self speakLocalText:clean rate:rate]; return; }
     [self speakCloudText:clean completion:^(BOOL ok, NSError *err) {
         if (!ok) [self speakLocalText:clean rate:rate];
     }];
@@ -348,6 +350,10 @@ static NSError *MVCloudError(NSString *msg) {
 - (void)prepareM4AForText:(NSString *)text rate:(float)rate completion:(void (^)(NSURL *, NSError *))completion {
     NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) { if (completion) completion(nil, MVCloudError(@"没有可合成的文字")); return; }
+    if ([[NSDate date] timeIntervalSince1970] < gMVCloudDownUntil) {
+        [self prepareLocalM4AForText:clean rate:rate completion:completion];
+        return;
+    }
     [self prepareCloudM4AForText:clean rate:rate completion:^(NSURL *url, NSError *err) {
         if (url) { if (completion) completion(url, nil); return; }
         [self prepareLocalM4AForText:clean rate:rate completion:completion];

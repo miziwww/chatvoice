@@ -377,8 +377,23 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     [[MVSpeech shared] fetchVoiceGroupsWithCompletion:^(NSArray *groups, NSError *error) {
         [weakSelf.spinner stopAnimating];
         if (groups.count == 0) {
-            weakSelf.headerLabel.text = [@"加载失败：" stringByAppendingString:error.localizedDescription ?: @"请检查网络"];
-            return;
+            // 云端音色服务不可用（如 403/断网）时，回退为系统本地中文音色列表，保证仍可选择音色、正常文字转语音
+            NSMutableArray *localVoices = [NSMutableArray array];
+            for (AVSpeechSynthesisVoice *lv in [[MVSpeech shared] chineseVoices]) {
+                NSString *ident = lv.identifier ?: @"";
+                if (ident.length == 0) continue;
+                NSString *nm = lv.name.length ? lv.name : @"系统音色";
+                NSString *lg = lv.language.length ? lv.language : @"zh-CN";
+                [localVoices addObject:@{@"vid": [@"local:" stringByAppendingString:ident], @"name": nm,
+                                         @"desc": [NSString stringWithFormat:@"系统本地音色 · %@", lg],
+                                         @"available": @YES, @"local": @YES, @"identifier": ident}];
+            }
+            if (localVoices.count == 0) {
+                weakSelf.headerLabel.text = [@"加载失败：" stringByAppendingString:error.localizedDescription ?: @"请检查网络"];
+                return;
+            }
+            groups = @[@{@"name": @"系统音色（本地）", @"voices": localVoices}];
+            weakSelf.groupIndex = 0;
         }
         weakSelf.groups = groups;
         [weakSelf.tabs removeAllSegments];
@@ -451,6 +466,27 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     NSString *vid = [v[@"vid"] isKindOfClass:[NSString class]] ? v[@"vid"] : @"";
     NSString *name = [v[@"name"] isKindOfClass:[NSString class]] ? v[@"name"] : @"";
     NSString *desc = [v[@"desc"] isKindOfClass:[NSString class]] ? v[@"desc"] : @"";
+    BOOL isLocal = [v[@"local"] boolValue] || [vid hasPrefix:@"local:"];
+    if (isLocal) {
+        NSString *ident = [vid hasPrefix:@"local:"] ? [vid substringFromIndex:6] : ([v[@"identifier"] isKindOfClass:[NSString class]] ? v[@"identifier"] : @"");
+        if (ident.length == 0) return;
+        [[MVSpeech shared] selectVoiceIdentifier:ident];
+        NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+        [ud removeObjectForKey:@"com.moyao.cloud.voice.name"];
+        [ud removeObjectForKey:@"com.moyao.cloud.voice.vid"];
+        [ud synchronize];
+        __weak MVVoicePanel *weakSelf = self;
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:[NSString stringWithFormat:@"%@（当前为系统本地音色，云端音色服务恢复后可在刷新后切回）", desc] preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"使用该音色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf dismissViewControllerAnimated:YES completion:nil];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"试听" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [[MVSpeech shared] speakLocalText:@"这是一段试听，音色效果就是这样。" rate:0.5f];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
     NSString *gname = @"";
     if (self.groupIndex >= 0 && self.groupIndex < (NSInteger)self.groups.count) {
         NSDictionary *g = self.groups[(NSUInteger)self.groupIndex];
