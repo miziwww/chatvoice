@@ -785,7 +785,7 @@ typedef void (^MVTextSaveBlock)(NSString *text, NSString *token);
     NSString *token = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyToken] ?: @"";
     NSString *persona = [NSUserDefaults.standardUserDefaults objectForKey:kMVKeyPersona] ?: MVDefaultPersona();
     NSString *licStatus = [[MVLicense shared] statusText];
-    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字\n卡密：%@\n联系方式 QQ：909211005", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length, licStatus];
+    NSString *msg = [NSString stringWithFormat:@"当前音色：%@\n语速：%.2fx\n触发文字：%@\nDeepSeek Token：%@\n人设：%lu 字\n卡密：%@\n联系方式土豆🥔：haikou9", vname, MVStoredSpeed(), prefix, token.length ? @"已填写" : @"未填写", (unsigned long)persona.length, licStatus];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"状态" message:msg preferredStyle:UIAlertControllerStyleAlert];
     __weak MVOverlay *weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:@"修改触发文字" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {

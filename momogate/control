@@ -1,8 +1,8 @@
 Package: com.sanjianke.momogate
 Name: 墨声 · 陌陌版授权
-Version: 0.2.0
+Version: 0.2.1
 Architecture: iphoneos-arm
-Description: 三剑客玩机 · 陌陌语音插件（MoAudio）卡密授权层（轻量版）：不拦截陌陌 App，仅限制语音功能——未激活或过期时触发词按普通文字发送、点击悬浮球弹出卡密激活窗口；激活后自动恢复语音。一卡一机，首次激活开始计时，联系方式 QQ：909211005。
+Description: 三剑客玩机 · 陌陌语音插件（MoAudio）卡密授权层（轻量版）：不拦截陌陌 App，仅限制语音功能——未激活或过期时触发词按普通文字发送、点击悬浮球弹出卡密激活窗口；激活后自动恢复语音。一卡一机，首次激活开始计时，联系方式土豆🥔：haikou9。
 Maintainer: 三剑客玩机
 Author: 三剑客玩机
 Section: Tweaks

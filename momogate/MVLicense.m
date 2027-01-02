@@ -15,7 +15,7 @@ static NSString *const kMVLicPlanKey = @"com.moyao.license.plan";
 static NSString *const kMVLicCheckedKey = @"com.moyao.license.checked";
 static NSString *const kMVLicDevIdKey = @"com.moyao.license.devid";
 static NSString *const kMVLicBaseKey = @"com.moyao.license.base";
-static NSString *const kMVLicSupport = @"QQ：909211005";
+static NSString *const kMVLicSupport = @"联系方式土豆🥔：haikou9";
 
 static NSString *MVLicBundle(void) {
     return [NSString stringWithUTF8String:MV_LIC_STR(MV_APP_KEY)];
@@ -234,9 +234,9 @@ static UIViewController *MVLicTopVC(void) {
                 NSString *plan = self.planLabel.length ? self.planLabel : @"卡密";
                 NSString *msg;
                 if (self.expiresAt == 0) {
-                    msg = [NSString stringWithFormat:@"激活成功（%@ · 永久有效）\n如需帮助联系 %@", plan, kMVLicSupport];
+                    msg = [NSString stringWithFormat:@"激活成功（%@ · 永久有效）\n如需帮助，%@", plan, kMVLicSupport];
                 } else {
-                    msg = [NSString stringWithFormat:@"激活成功（%@）\n有效期至 %@\n如需帮助联系 %@", plan, MVLicFormatDate(self.expiresAt), kMVLicSupport];
+                    msg = [NSString stringWithFormat:@"激活成功（%@）\n有效期至 %@\n如需帮助，%@", plan, MVLicFormatDate(self.expiresAt), kMVLicSupport];
                 }
                 if (completion) completion(YES, msg);
             } else {
@@ -328,7 +328,7 @@ static UIViewController *MVLicTopVC(void) {
             }
             return;
         }
-        NSString *msg = message.length ? message : [NSString stringWithFormat:@"请输入卡密（一卡一机，首次激活开始计时）\n联系方式 %@", kMVLicSupport];
+        NSString *msg = message.length ? message : [NSString stringWithFormat:@"请输入卡密（一卡一机，首次激活开始计时）\n%@", kMVLicSupport];
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"三剑客玩机 · 卡密激活" message:msg preferredStyle:UIAlertControllerStyleAlert];
         [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
             tf.placeholder = @"SJK-XXXX-XXXX-XXXX-XXXX";
@@ -359,16 +359,16 @@ static UIViewController *MVLicTopVC(void) {
     if ([self isActive]) {
         [self refreshWithCompletion:^(BOOL active, NSString *message) {
             if (!active && message.length) {
-                [MVLicense presentNotice:@"卡密已失效" message:[NSString stringWithFormat:@"%@\n联系方式 %@", message, kMVLicSupport]];
+                [MVLicense presentNotice:@"卡密已失效" message:[NSString stringWithFormat:@"%@\n%@", message, kMVLicSupport]];
             }
         }];
         return YES;
     }
     NSString *msg;
     if (self.card.length > 0 || self.token.length > 0) {
-        msg = [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n一卡一机，首次激活开始计时。\n联系方式 %@", self.card.length ? self.card : @"原卡密", kMVLicSupport];
+        msg = [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n一卡一机，首次激活开始计时。\n%@", self.card.length ? self.card : @"原卡密", kMVLicSupport];
     } else {
-        msg = [NSString stringWithFormat:@"尚未激活卡密：触发词将按普通文字发送。\n请输入卡密激活后使用语音发送，一卡一机，首次激活开始计时。\n联系方式 %@", kMVLicSupport];
+        msg = [NSString stringWithFormat:@"尚未激活卡密：触发词将按普通文字发送。\n请输入卡密激活后使用语音发送，一卡一机，首次激活开始计时。\n%@", kMVLicSupport];
     }
     [self presentActivationAlertWithMessage:msg prefill:self.card];
     return NO;

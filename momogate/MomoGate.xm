@@ -114,9 +114,9 @@ static void MVGuardPrompt(void) {
     NSString *msg;
     if ([lic isActive]) return;
     if (lic.cardCode.length > 0) {
-        msg = [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n一卡一机 · 首次激活开始计时 · 触发词暂时按普通文字发送。\n联系方式 QQ：909211005", lic.cardCode];
+        msg = [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n一卡一机 · 首次激活开始计时 · 触发词暂时按普通文字发送。\n联系方式土豆🥔：haikou9", lic.cardCode];
     } else {
-        msg = @"尚未激活卡密：触发词暂时按普通文字发送，悬浮球语音面板暂不可用。\n请输入卡密激活后使用陌陌语音。一卡一机 · 首次激活开始计时。\n联系方式 QQ：909211005";
+        msg = @"尚未激活卡密：触发词暂时按普通文字发送，悬浮球语音面板暂不可用。\n请输入卡密激活后使用陌陌语音。一卡一机 · 首次激活开始计时。\n联系方式土豆🥔：haikou9";
     }
     [lic presentActivationAlertWithMessage:msg prefill:lic.cardCode];
 }

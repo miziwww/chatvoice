@@ -107,7 +107,7 @@ static NSTimer *gTickTimer = nil;
 
     UILabel *foot = [[UILabel alloc] initWithFrame:CGRectMake(24, H - 92, W - 48, 60)];
     foot.numberOfLines = 2;
-    foot.text = @"如遇问题请联系 QQ：909211005\n激活后若换机请联系管理员解绑设备";
+    foot.text = @"如遇问题联系方式土豆🥔：haikou9\n激活后若换机请联系管理员解绑设备";
     foot.font = [UIFont systemFontOfSize:12];
     foot.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
     foot.textAlignment = NSTextAlignmentCenter;
@@ -200,9 +200,9 @@ static void MVGateShow(NSString *msg) {
 
 static NSString *MVGateInactiveMessage(MVLicense *lic) {
     if (lic.cardCode.length > 0) {
-        return [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n联系方式 QQ：909211005", lic.cardCode];
+        return [NSString stringWithFormat:@"卡密已过期或已失效（%@），请输入新卡密激活。\n联系方式土豆🥔：haikou9", lic.cardCode];
     }
-    return @"尚未激活卡密，请输入卡密激活后使用三剑客改机。\n联系方式 QQ：909211005";
+    return @"尚未激活卡密，请输入卡密激活后使用三剑客改机。\n联系方式土豆🥔：haikou9";
 }
 
 static void MVGateCheck(void) {
@@ -213,7 +213,7 @@ static void MVGateCheck(void) {
     }
     [lic refreshWithCompletion:^(BOOL active, NSString *message) {
         if (!active) {
-            MVGateShow([NSString stringWithFormat:@"%@\n联系方式 QQ：909211005", message.length ? message : @"授权已失效，请重新激活"]);
+            MVGateShow([NSString stringWithFormat:@"%@\n联系方式土豆🥔：haikou9", message.length ? message : @"授权已失效，请重新激活"]);
         } else if (gGate && gGate.presentingViewController) {
             MVGateVC *gate = gGate;
             gGate = nil;
